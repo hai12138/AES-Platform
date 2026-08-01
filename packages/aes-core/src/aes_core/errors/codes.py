@@ -15,6 +15,7 @@ class ErrorCategory(str, Enum):
     PROVIDER = "provider"
     EVENT = "event"
     FILE = "file"
+    SOURCE = "source"
     VERSION = "version"
     OPERATION = "operation"
     REVIEW = "review"
@@ -48,6 +49,22 @@ class ErrorCode(str, Enum):
     EVENT_BUS_CLOSED = "event.bus_closed"
     FILE_WRITE_FAILED = "file.write_failed"
     FILE_ROLLBACK_FAILED = "file.rollback_failed"
+    SOURCE_INVALID = "source.invalid"
+    SOURCE_URL_INVALID = "source.url_invalid"
+    SOURCE_UNSUPPORTED = "source.unsupported"
+    SOURCE_PROBE_FAILED = "source.probe_failed"
+    GIT_OPERATION_FAILED = "git.operation_failed"
+    GIT_TIMEOUT = "git.timeout"
+    SNAPSHOT_EXISTS = "snapshot.exists"
+    SNAPSHOT_NOT_FOUND = "snapshot.not_found"
+    SNAPSHOT_INTEGRITY = "snapshot.integrity"
+    SYNC_FAILED = "sync.failed"
+    SYNC_INTERRUPTED = "sync.interrupted"
+    MIRROR_ACTIVATION_FAILED = "mirror.activation_failed"
+    MIRROR_ROLLBACK_FAILED = "mirror.rollback_failed"
+    LICENSE_UNKNOWN = "license.unknown"
+    EXTERNAL_REF_INVALID = "external.invalid"
+    DIFF_FAILED = "diff.failed"
     OP_NOT_ALLOWED = "operation.not_allowed"
     REVIEW_REQUIRED = "review.required"
     INTERNAL = "internal.error"
@@ -80,6 +97,22 @@ _CATEGORY_BY_CODE: dict[ErrorCode, ErrorCategory] = {
     ErrorCode.EVENT_BUS_CLOSED: ErrorCategory.EVENT,
     ErrorCode.FILE_WRITE_FAILED: ErrorCategory.FILE,
     ErrorCode.FILE_ROLLBACK_FAILED: ErrorCategory.FILE,
+    ErrorCode.SOURCE_INVALID: ErrorCategory.SOURCE,
+    ErrorCode.SOURCE_URL_INVALID: ErrorCategory.SOURCE,
+    ErrorCode.SOURCE_UNSUPPORTED: ErrorCategory.SOURCE,
+    ErrorCode.SOURCE_PROBE_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.GIT_OPERATION_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.GIT_TIMEOUT: ErrorCategory.SOURCE,
+    ErrorCode.SNAPSHOT_EXISTS: ErrorCategory.SOURCE,
+    ErrorCode.SNAPSHOT_NOT_FOUND: ErrorCategory.SOURCE,
+    ErrorCode.SNAPSHOT_INTEGRITY: ErrorCategory.SOURCE,
+    ErrorCode.SYNC_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.SYNC_INTERRUPTED: ErrorCategory.SOURCE,
+    ErrorCode.MIRROR_ACTIVATION_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.MIRROR_ROLLBACK_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.LICENSE_UNKNOWN: ErrorCategory.SOURCE,
+    ErrorCode.EXTERNAL_REF_INVALID: ErrorCategory.SOURCE,
+    ErrorCode.DIFF_FAILED: ErrorCategory.SOURCE,
     ErrorCode.OP_NOT_ALLOWED: ErrorCategory.OPERATION,
     ErrorCode.REVIEW_REQUIRED: ErrorCategory.REVIEW,
     ErrorCode.INTERNAL: ErrorCategory.INTERNAL,

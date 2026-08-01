@@ -24,6 +24,25 @@ def is_within_root(root: str | Path, candidate: str | Path) -> bool:
         return False
 
 
+def _strip_extended_prefix(path: Path) -> Path:
+    """Normalize a Windows resolved path so containment checks are stable.
+
+    On Windows, ``Path.resolve(strict=False)`` returns an extended-length path
+    (``\\\\?\\C:\\...``) when the target exists, but a plain path (``C:\\...``)
+    when it does not.  A concurrent filesystem change between two ``resolve``
+    calls inside one check can therefore produce mixed forms and a false
+    symlink-escape verdict.  Stripping the prefix makes the comparison
+    consistent without weakening the symlink check itself.
+    """
+    text = os.path.normpath(str(path))
+    if os.name == "nt":
+        if text.startswith("\\\\?\\UNC\\"):
+            text = "\\\\" + text[len("\\\\?\\UNC\\") :]
+        elif text.startswith("\\\\?\\"):
+            text = text[4:]
+    return Path(text)
+
+
 def resolve_within_root(
     root: str | Path,
     candidate: str | Path,
@@ -66,6 +85,8 @@ def resolve_within_root(
             cause=exc,
         ) from exc
 
+    real_root = _strip_extended_prefix(real_root)
+    real_candidate = _strip_extended_prefix(real_candidate)
     if real_candidate != real_root and real_root not in real_candidate.parents:
         raise PathSafetyError(
             ErrorCode.PATH_SYMLINK_ESCAPE,

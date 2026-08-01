@@ -3,7 +3,7 @@ name = "aes-lab"
 version = "0.1.0"
 description = "AES Lab - Agent Engineering Standard Laboratory (monorepo root)"
 requires-python = ">=3.12"
-dependencies = ["aes-dev", "aes-core", "aes-storage"]
+dependencies = ["aes-dev", "aes-core", "aes-storage", "aes-book"]
 
 [build-system]
 requires = ["hatchling"]
@@ -13,16 +13,20 @@ build-backend = "hatchling.build"
 only-include = ["LICENSE"]
 
 [tool.uv.workspace]
-members = ["packages/aes-dev", "packages/aes-core", "packages/aes-storage"]
+members = ["packages/aes-dev", "packages/aes-core", "packages/aes-storage", "packages/aes-book"]
 
 [tool.uv.sources]
 aes-dev = { workspace = true }
 aes-core = { workspace = true }
 aes-storage = { workspace = true }
+aes-book = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -m \"not network\""
+markers = [
+    "network: opt-in real-network integration tests (run with -m network)",
+]
 
 [tool.ruff]
 line-length = 100

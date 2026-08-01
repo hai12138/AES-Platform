@@ -44,3 +44,25 @@ uv run aes-dev validate-traceability-model
 * 开发主力平台：Windows（本机）；
 * Linux/macOS 由 cross-platform 测试与后续阶段验收覆盖；
 * 路径语义、环境变量解析、文件事务在不同平台的行为差异均有测试覆盖。
+
+## 5. S2：来源镜像与测试环境
+
+* S2 全部必选测试使用本地 Git Fixture（临时目录构建），不依赖网络；
+* 可选真实网络测试 `tests/network/test_ai_agent_book_network.py` 默认不执行，
+  显式启用需设置环境变量并加 `-m network`：
+
+  ```powershell
+  $env:AES_AI_AGENT_BOOK_URL = "https://github.com/bojieli/ai-agent-book"
+  $env:AES_AI_AGENT_BOOK_COMMIT = "<完整 40 位 commit SHA>"
+  uv run pytest tests/network -m network
+  ```
+
+* 网络失败按环境错误处理（skip），不解释为产品逻辑失败；
+* Windows 符号链接用例在无开发者模式/管理员权限时跳过（含前置检查测试）；
+  在具备权限的 Windows 或 Linux CI 中补跑：
+
+  ```powershell
+  uv run pytest tests/security -k symlink -v
+  ```
+
+* 独立只读审查隔离机制见 `docs/development/review-isolation.md`。

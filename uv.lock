@@ -4,10 +4,26 @@ requires-python = ">=3.12"
 
 [manifest]
 members = [
+    "aes-book",
     "aes-core",
     "aes-dev",
     "aes-lab",
     "aes-storage",
+]
+
+[[package]]
+name = "aes-book"
+version = "0.1.0"
+source = { editable = "packages/aes-book" }
+dependencies = [
+    { name = "aes-core" },
+    { name = "aes-storage" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
 ]
 
 [[package]]
@@ -49,6 +65,7 @@ name = "aes-lab"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "aes-book" },
     { name = "aes-core" },
     { name = "aes-dev" },
     { name = "aes-storage" },
@@ -56,6 +73,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aes-book", editable = "packages/aes-book" },
     { name = "aes-core", editable = "packages/aes-core" },
     { name = "aes-dev", editable = "packages/aes-dev" },
     { name = "aes-storage", editable = "packages/aes-storage" },

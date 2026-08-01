@@ -112,6 +112,42 @@ class FileTransactionError(AesError):
     pass
 
 
+class SourceError(AesError):
+    pass
+
+
+class SourceUrlError(SourceError):
+    pass
+
+
+class SourceUnsupportedError(SourceError):
+    pass
+
+
+class GitError(SourceError):
+    pass
+
+
+class SnapshotError(SourceError):
+    pass
+
+
+class SyncError(SourceError):
+    pass
+
+
+class MirrorError(SourceError):
+    pass
+
+
+class LicenseError(SourceError):
+    pass
+
+
+class DiffError(SourceError):
+    pass
+
+
 class ReviewRequiredError(AesError):
     def __init__(
         self,
