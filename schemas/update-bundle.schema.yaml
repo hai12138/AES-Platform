@@ -1,0 +1,84 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/update-bundle.schema.yaml
+title: AES Update Bundle
+description: >-
+  更新包契约：全量/增量/安全更新，内容哈希与签名校验，
+  数据库迁移计划与兼容性声明。
+x-related-schemas: [compatibility-manifest, project-lock]
+type: object
+additionalProperties: true
+required:
+  - bundle_id
+  - version
+  - kind
+  - contents
+  - signature
+properties:
+  bundle_id:
+    type: string
+    minLength: 1
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  kind:
+    type: string
+    enum: [FULL, INCREMENTAL, SECURITY]
+  platform:
+    type: string
+    enum: [windows, linux, macOS, all]
+  requires_aes_version:
+    type: string
+    minLength: 1
+  contents:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [path, content_hash]
+      properties:
+        path:
+          type: string
+        content_hash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        size:
+          type: integer
+          minimum: 0
+  schema_migrations:
+    type: array
+    items:
+      type: object
+      required: [migration_id, applies_from, applies_to]
+      properties:
+        migration_id:
+          type: string
+        applies_from:
+          type: string
+        applies_to:
+          type: string
+        rollback:
+          type: boolean
+  compatibility:
+    type: object
+    additionalProperties: true
+    properties:
+      min_aes_version:
+        type: string
+      max_aes_version:
+        type: string
+  changelog:
+    type: string
+  signature:
+    type: object
+    required: [algorithm, value, public_key_ref]
+    additionalProperties: true
+    properties:
+      algorithm:
+        type: string
+      value:
+        type: string
+      public_key_ref:
+        type: string
+  created_at:
+    type: string
+    format: date-time

@@ -1,0 +1,8 @@
+rule_id: AES-600-001
+title: 无效等级示例
+domain: AES-600
+level: ALWAYS
+status: STABLE
+verification_type: STATIC
+evidence_level: E4
+version: 1.0.0

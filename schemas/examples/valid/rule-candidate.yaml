@@ -1,0 +1,12 @@
+candidate_id: CAND-0001
+title: 工具调用应显式声明输入输出模式
+proposed_level: SHOULD
+applies_to: tool-agent
+rationale: 显式模式可降低工具误用与幻觉。
+verification_strategy: 静态扫描工具定义文件。
+remediation: 为工具补充输入输出 JSON Schema。
+source_knowledge: [KA-aab-0001]
+source_experiments: [EXP-aab-0001]
+evidence_level: E2
+review_status: REVIEW_REQUIRED
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

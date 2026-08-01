@@ -1,0 +1,25 @@
+validation_id: val-0001
+project_root: D:/projects/demo-agent
+inventory_id: inv-0001
+profile: tool-agent
+aes_rule_version: standards-2026-08-01
+findings:
+  - finding_id: f-0001
+    rule_id: AES-600-001
+    severity: HIGH
+    status: FAIL
+    file_path: src/agent.py
+    line_start: 12
+    line_end: 12
+    confidence: 0.95
+    message: 检测到疑似硬编码 API Key。
+    evidence_refs: [ev-0002]
+    remediation: 迁移到环境变量。
+summary:
+  passed: 9
+  failed: 1
+  warning: 0
+  review_required: 0
+  not_applicable: 0
+created_at: "2026-08-01T00:10:00Z"
+validator_version: 0.1.0

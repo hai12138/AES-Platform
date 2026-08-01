@@ -1,0 +1,6 @@
+result_id: res-bad
+experiment_id: EXP-aab-0001
+run_id: run-bad
+status: PASSED
+acceptance_gate_results: []
+finished_at: "2026-08-01T01:05:00Z"

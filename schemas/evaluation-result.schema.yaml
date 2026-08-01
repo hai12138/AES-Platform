@@ -1,0 +1,74 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/evaluation-result.schema.yaml
+title: AES Evaluation Result
+description: >-
+  评估结果契约：分任务分数、证据、模型 Provider 与成本记录。
+x-related-schemas: [evaluation-dataset, evidence]
+type: object
+additionalProperties: true
+required:
+  - result_id
+  - dataset_id
+  - run_id
+  - task_results
+  - status
+  - finished_at
+properties:
+  result_id:
+    type: string
+    minLength: 1
+  dataset_id:
+    type: string
+    pattern: ^DS-[0-9]+$
+  run_id:
+    type: string
+    minLength: 1
+  task_results:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [task_id, passed]
+      properties:
+        task_id:
+          type: string
+        passed:
+          type: boolean
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence:
+          type: string
+        notes:
+          type: string
+  status:
+    type: string
+    enum: [PASSED, FAILED, PARTIAL]
+  started_at:
+    type: string
+    format: date-time
+  finished_at:
+    type: string
+    format: date-time
+  environment:
+    type: object
+    additionalProperties: true
+  model_provider:
+    type: object
+    additionalProperties: true
+    properties:
+      name:
+        type: string
+      model:
+        type: string
+      version:
+        type: string
+  cost:
+    type: object
+    additionalProperties: true
+  summary_metrics:
+    type: object
+    additionalProperties: true
+  evaluation_version:
+    type: string

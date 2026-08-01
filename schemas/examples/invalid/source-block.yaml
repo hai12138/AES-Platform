@@ -1,0 +1,8 @@
+source_block_id: not-a-stable-id
+source_id: ai-agent-book
+snapshot_id: snap-0001
+file_path: book/ch-01.md
+block_type: PARAGRAPH
+ordinal: 12
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+source_location: book/ch-01.md:41-42

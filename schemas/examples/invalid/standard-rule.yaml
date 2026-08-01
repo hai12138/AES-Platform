@@ -1,0 +1,11 @@
+rule_id: AES-600-999
+title: STABLE MUST 但证据等级不足
+domain: AES-600
+level: MUST
+status: STABLE
+verification_type: STATIC
+evidence_level: E2
+provenance:
+  source_blocks:
+    - AAB:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:book/ch-06.md:abc123:3
+version: 1.0.0

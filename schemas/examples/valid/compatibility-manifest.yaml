@@ -1,0 +1,28 @@
+manifest_id: compat-0.1.0
+aes_version: 0.1.0
+generated_at: "2026-08-01T00:00:00Z"
+platforms:
+  - os: windows
+    status: SUPPORTED
+    python_versions: ["3.12"]
+    architectures: [x86_64]
+  - os: linux
+    status: UNTESTED
+    python_versions: ["3.12"]
+    architectures: [x86_64]
+  - os: macOS
+    status: UNTESTED
+    python_versions: ["3.12"]
+    architectures: [arm64]
+tools:
+  - tool_name: claude-code
+    adapter_version: "1.0.0"
+    status: SUPPORTED
+mcp_transports: [stdio, streamable-http]
+model_providers:
+  - name: sentence-transformers
+    capability: embedding
+    status: SUPPORTED
+storage: [sqlite, fts5, lancedb]
+feature_matrix:
+  offline_core: true

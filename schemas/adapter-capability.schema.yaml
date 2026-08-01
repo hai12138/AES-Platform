@@ -1,0 +1,65 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/adapter-capability.schema.yaml
+title: AES Adapter Capability
+description: >-
+  开发工具能力模型契约：先检测能力，再选择输出形态。
+x-related-schemas: [skill-manifest]
+type: object
+additionalProperties: true
+required:
+  - adapter_id
+  - tool_name
+  - version
+  - supports_skills
+  - supports_mcp_tools
+properties:
+  adapter_id:
+    type: string
+    minLength: 1
+  tool_name:
+    type: string
+    enum:
+      - claude-code
+      - codex
+      - github-copilot
+      - cursor
+      - gemini-cli
+      - generic-agent-skills
+      - agents-md
+      - mcp-only
+      - cli-only
+  version:
+    type: string
+    minLength: 1
+  supports_skills:
+    type: boolean
+  supports_skill_scripts:
+    type: boolean
+  supports_mcp_tools:
+    type: boolean
+  supports_mcp_resources:
+    type: boolean
+  supports_mcp_prompts:
+    type: boolean
+  supports_project_instructions:
+    type: boolean
+  supports_global_instructions:
+    type: boolean
+  supports_hooks:
+    type: boolean
+  supports_subagents:
+    type: boolean
+  supports_plugins:
+    type: boolean
+  supports_noninteractive:
+    type: boolean
+  supports_structured_output:
+    type: boolean
+  detected:
+    type: boolean
+  installed_version:
+    type: [string, "null"]
+  degradation_level:
+    type: integer
+    minimum: 1
+    maximum: 6

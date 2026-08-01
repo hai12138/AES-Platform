@@ -1,0 +1,84 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/compatibility-manifest.schema.yaml
+title: AES Compatibility Manifest
+description: >-
+  兼容性清单契约：平台、Python、开发工具、MCP 传输、模型 Provider 与存储后端支持状态。
+x-related-schemas: [update-bundle, adapter-capability]
+type: object
+additionalProperties: true
+required:
+  - manifest_id
+  - aes_version
+  - generated_at
+  - platforms
+properties:
+  manifest_id:
+    type: string
+    minLength: 1
+  aes_version:
+    type: string
+    minLength: 1
+  generated_at:
+    type: string
+    format: date-time
+  platforms:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [os, status]
+      properties:
+        os:
+          type: string
+          enum: [windows, linux, macOS]
+        status:
+          type: string
+          enum: [SUPPORTED, UNSUPPORTED, UNTESTED]
+        python_versions:
+          type: array
+          items: {type: string}
+        architectures:
+          type: array
+          items: {type: string}
+        notes:
+          type: string
+  tools:
+    type: array
+    items:
+      type: object
+      required: [tool_name, status]
+      properties:
+        tool_name:
+          type: string
+        adapter_version:
+          type: string
+        status:
+          type: string
+          enum: [SUPPORTED, UNSUPPORTED, UNTESTED]
+        notes:
+          type: string
+  mcp_transports:
+    type: array
+    items:
+      type: string
+      enum: [stdio, streamable-http]
+  model_providers:
+    type: array
+    items:
+      type: object
+      required: [name, capability]
+      properties:
+        name:
+          type: string
+        capability:
+          type: string
+          enum: [embedding, reranker, extraction, semantic_review]
+        status:
+          type: string
+          enum: [SUPPORTED, UNSUPPORTED, UNTESTED]
+  storage:
+    type: array
+    items: {type: string}
+  feature_matrix:
+    type: object
+    additionalProperties: true

@@ -1,0 +1,12 @@
+experiment_id: EXP-bad-0001
+chapter: "第 5 章"
+title: 状态非法的实验
+source_snapshot: snap-0001
+source_path: book/ch-05/experiments/bad
+purpose: 验证状态枚举。
+execution_protocol: 无
+acceptance_gates:
+  - gate_id: gate-1
+    description: 门禁
+upstream_status: upstream
+aes_status: COMPLETED

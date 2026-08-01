@@ -1,0 +1,53 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/evaluation-dataset.schema.yaml
+title: AES Evaluation Dataset
+description: >-
+  评估数据集契约：任务类型、输入与参考输出，可关联来源 Block 以保持可追溯。
+x-related-schemas: [evaluation-result, profile, source-block]
+type: object
+additionalProperties: true
+required:
+  - dataset_id
+  - name
+  - version
+  - tasks
+properties:
+  dataset_id:
+    type: string
+    pattern: ^DS-[0-9]+$
+  name:
+    type: string
+    minLength: 1
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  description:
+    type: string
+  profile:
+    type: string
+  tasks:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [task_id, task_type, input]
+      properties:
+        task_id:
+          type: string
+        task_type:
+          type: string
+          enum: [TOOL_CALLING, RAG, MULTI_TURN, SAFETY, PERFORMANCE, GENERIC]
+        input:
+          type: string
+        expected:
+          type: array
+          items: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        source_blocks:
+          type: array
+          items: {type: string}
+  created_at:
+    type: string
+    format: date-time

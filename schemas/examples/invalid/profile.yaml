@@ -1,0 +1,4 @@
+profile_id: broken-profile
+name: 缺少规则范围
+version: 1.0.0
+description: 该示例缺少必填的 enabled_rule_scopes。

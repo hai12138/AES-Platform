@@ -1,0 +1,30 @@
+experiment_id: EXP-aab-0001
+chapter: "第 5 章"
+title: 记忆持久化实验
+source_snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+source_path: book/ch-05/experiments/memory-persistence
+external_repository: https://github.com/example/memory-persistence
+external_commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+license: MIT
+purpose: 验证长期记忆在工具调用场景下的可恢复性。
+hypotheses: [记忆在会话中断后可恢复]
+inputs: [fixture 对话]
+environment:
+  python: "3.12"
+dependencies: [pytest]
+hardware:
+  cpu: "4 cores"
+credentials: [env:EXAMPLE_TOKEN]
+execution_protocol: 运行 pytest 并收集恢复率指标。
+metrics: [recovery_rate, latency]
+acceptance_gates:
+  - gate_id: gate-1
+    description: 恢复率不低于 0.8
+    check: pytest -m acceptance
+  - gate_id: gate-2
+    description: 延迟低于 5s
+    check: benchmark
+upstream_status: 上游声明可运行
+aes_status: REGISTERED
+last_run: null
+evidence_artifacts: []

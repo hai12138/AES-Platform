@@ -1,0 +1,58 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/evidence.schema.yaml
+title: AES Evidence Record
+description: >-
+  证据记录契约：链接知识/规则/校验/评估结论与其支撑事实（原文、实验运行、产物）。
+x-related-schemas: [knowledge-atom, standard-rule, experiment-result, validation-result, evaluation-result]
+type: object
+additionalProperties: true
+required:
+  - evidence_id
+  - kind
+  - level
+  - subject_type
+  - subject_id
+  - produced_at
+properties:
+  evidence_id:
+    type: string
+    minLength: 1
+  kind:
+    type: string
+    enum: [SOURCE_BLOCK, EXPERIMENT_RUN, EVIDENCE_ARTIFACT, VALIDATION_RESULT, EVALUATION_RESULT]
+  level:
+    type: string
+    enum: [E0, E1, E2, E3, E4]
+  subject_type:
+    type: string
+    enum:
+      - SourceSnapshot
+      - SourceFile
+      - SourceBlock
+      - KnowledgeAtom
+      - Experiment
+      - ExperimentRun
+      - EvidenceArtifact
+      - RuleCandidate
+      - StandardRule
+      - Profile
+      - ValidatorCheck
+      - Workflow
+      - Skill
+      - ProjectFinding
+      - MigrationAction
+  subject_id:
+    type: string
+    minLength: 1
+  artifact_path:
+    type: string
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+  produced_by:
+    type: string
+  produced_at:
+    type: string
+    format: date-time
+  notes:
+    type: string

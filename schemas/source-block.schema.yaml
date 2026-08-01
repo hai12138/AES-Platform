@@ -1,0 +1,70 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/source-block.schema.yaml
+title: AES Source Block
+description: >-
+  Book Compiler 输出的稳定内容块。稳定 ID 不依赖数据库自增值；
+  推荐形式 AAB:<commit>:<file>:<heading-hash>:<ordinal>。
+x-related-schemas: [source-snapshot, knowledge-atom]
+type: object
+additionalProperties: true
+required:
+  - source_block_id
+  - source_id
+  - snapshot_id
+  - file_path
+  - block_type
+  - ordinal
+  - content_hash
+  - source_location
+properties:
+  source_block_id:
+    type: string
+    pattern: ^AAB:[a-f0-9]{40}:.+:.+:[0-9]+$
+  source_id:
+    type: string
+    const: ai-agent-book
+  snapshot_id:
+    type: string
+    minLength: 1
+  file_path:
+    type: string
+    minLength: 1
+  heading_path:
+    type: array
+    items: {type: string}
+  block_type:
+    type: string
+    enum:
+      - HEADING
+      - PARAGRAPH
+      - LIST
+      - TABLE
+      - CODE_BLOCK
+      - QUOTE
+      - LINK
+      - IMAGE_REFERENCE
+      - SVG
+      - FORMULA
+      - FOOTNOTE
+      - EXPERIMENT_DESCRIPTION
+      - EXTERNAL_REPOSITORY_MAP
+      - OTHER
+  ordinal:
+    type: integer
+    minimum: 0
+  raw_content:
+    type: string
+  normalized_content:
+    type: string
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+  previous_block_id:
+    type: [string, "null"]
+  next_block_id:
+    type: [string, "null"]
+  parent_block_id:
+    type: [string, "null"]
+  source_location:
+    type: string
+    pattern: ^.+:[0-9]+-[0-9]+$

@@ -1,0 +1,11 @@
+knowledge_id: KA-bad-0001
+type: Principle
+title: 模型辅助但缺少 Prompt 版本
+statement: 该示例声明 MODEL_ASSISTED 却未提供 prompt_version。
+source_blocks:
+  - AAB:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:book/ch-01.md:abc123:12
+generation_method: MODEL_ASSISTED
+model_provider: ollama
+model_version: "0.5"
+review_status: REVIEW_REQUIRED
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

@@ -1,0 +1,13 @@
+# ai-agent-book processing chain (Book Kernel -> Project Improvement).
+# Validated by aes-dev validate-architecture and validate-traceability-model.
+name: book-to-project-improvement
+book_kernel_core: true
+stages:
+  - {id: book, module: aes-book}
+  - {id: knowledge, module: aes-knowledge}
+  - {id: evidence, module: aes-evidence}
+  - {id: standard, module: aes-standards}
+  - {id: workflow, module: aes-workflows}
+  - {id: skill, module: aes-skills}
+  - {id: validator, module: aes-validator}
+  - {id: project_improvement, module: aes-migration}

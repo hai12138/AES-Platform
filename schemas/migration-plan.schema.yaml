@@ -1,0 +1,99 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/migration-plan.schema.yaml
+title: AES Migration Plan
+description: >-
+  项目改造计划契约：基于基线报告的分阶段改造，
+  每阶段带动作、测试、回滚与批准要求；改造在 Git Worktree 中执行。
+x-related-schemas: [validation-result, evaluation-result, project-lock]
+type: object
+additionalProperties: true
+required:
+  - plan_id
+  - project_root
+  - baseline_report_ref
+  - target_profiles
+  - worktree_branch
+  - stages
+properties:
+  plan_id:
+    type: string
+    minLength: 1
+  project_root:
+    type: string
+    minLength: 1
+  baseline_report_ref:
+    type: string
+    minLength: 1
+  target_profiles:
+    type: array
+    minItems: 1
+    items: {type: string}
+  gap_analysis:
+    type: array
+    items:
+      type: object
+      required: [finding_id, rule_id, gap]
+      properties:
+        finding_id:
+          type: string
+        rule_id:
+          type: string
+        gap:
+          type: string
+  worktree_branch:
+    type: string
+    minLength: 1
+  dry_run_supported:
+    type: boolean
+  rollback_strategy:
+    type: string
+  estimated_risk:
+    type: string
+    enum: [LOW, MEDIUM, HIGH]
+  stages:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [stage_id, title, actions]
+      properties:
+        stage_id:
+          type: string
+        title:
+          type: string
+        findings_covered:
+          type: array
+          items: {type: string}
+        actions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [action_id, type, target_paths]
+            properties:
+              action_id:
+                type: string
+              type:
+                type: string
+                enum: [FILE_EDIT, CONFIG_UPDATE, CODEGEN, STRUCTURE_CHANGE]
+              target_paths:
+                type: array
+                minItems: 1
+                items: {type: string}
+              content_ref:
+                type: string
+              command:
+                type: string
+          tests:
+            type: array
+            items: {type: string}
+          rollback:
+            type: string
+          approval_required:
+            type: boolean
+  created_at:
+    type: string
+    format: date-time
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$

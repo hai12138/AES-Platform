@@ -1,0 +1,85 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/experiment-result.schema.yaml
+title: AES Experiment Result
+description: >-
+  实验运行结果契约：状态、验收门禁逐项证据、产物哈希。
+  通过状态必须由真实验收门禁支撑。
+x-related-schemas: [experiment-manifest, evidence]
+type: object
+additionalProperties: true
+required:
+  - result_id
+  - experiment_id
+  - run_id
+  - status
+  - acceptance_gate_results
+  - evidence_artifacts
+  - finished_at
+properties:
+  result_id:
+    type: string
+    minLength: 1
+  experiment_id:
+    type: string
+    pattern: ^EXP-([a-z0-9]+-)*[a-z0-9]+$
+  run_id:
+    type: string
+    minLength: 1
+  status:
+    type: string
+    enum: [PASSED, FAILED, PARTIAL, NOT_REPRODUCIBLE, SKIPPED]
+  started_at:
+    type: string
+    format: date-time
+  finished_at:
+    type: string
+    format: date-time
+  environment:
+    type: object
+    required: [os, python_version]
+    additionalProperties: true
+    properties:
+      os:
+        type: string
+      python_version:
+        type: string
+      hardware:
+        type: string
+  acceptance_gate_results:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [gate_id, passed]
+      properties:
+        gate_id:
+          type: string
+        passed:
+          type: boolean
+        evidence:
+          type: string
+  metrics:
+    type: object
+    additionalProperties: true
+  evidence_artifacts:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [path, content_hash]
+      properties:
+        path:
+          type: string
+        content_hash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        kind:
+          type: string
+  runner_version:
+    type: string
+  log_ref:
+    type: string
+  exit_code:
+    type: [integer, "null"]
+  summary:
+    type: string

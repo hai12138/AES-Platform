@@ -1,0 +1,7 @@
+dataset_id: DS-bad
+name: broken-dataset
+version: 1.0.0
+tasks:
+  - task_id: t-bad
+    task_type: RAG
+    expected: [缺少 input]

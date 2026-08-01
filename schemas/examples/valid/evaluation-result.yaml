@@ -1,0 +1,22 @@
+result_id: evres-0001
+dataset_id: DS-0001
+run_id: run-0001
+task_results:
+  - task_id: t-0001
+    passed: true
+    score: 0.9
+    evidence: 引用来源正确
+status: PASSED
+started_at: "2026-08-01T01:00:00Z"
+finished_at: "2026-08-01T01:02:00Z"
+environment:
+  os: windows
+model_provider:
+  name: ollama
+  model: qwen3
+  version: "0.5"
+cost:
+  tokens: 1200
+summary_metrics:
+  recall_at_5: 0.9
+evaluation_version: 0.1.0

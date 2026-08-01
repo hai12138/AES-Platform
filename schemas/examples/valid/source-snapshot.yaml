@@ -1,0 +1,15 @@
+snapshot_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+source_id: ai-agent-book
+repository: https://github.com/ai-agent-book/ai-agent-book
+branch: main
+commit_sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sync_time: "2026-08-01T00:00:00Z"
+canonical_language: zh-CN
+canonical_path: book/
+license: CC-BY-SA-4.0
+file_count: 120
+chapter_count: 20
+experiment_count: 97
+external_repository_count: 15
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+parser_version: 0.1.0

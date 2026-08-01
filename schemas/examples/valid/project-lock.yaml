@@ -1,0 +1,15 @@
+lock_id: lock-0001
+project_root: D:/projects/demo-agent
+aes_version: 0.1.0
+locked_at: "2026-08-01T00:00:00Z"
+standards_version: standards-2026-08-01
+rules_version: 1.0.0
+profiles: [base-agent, tool-agent]
+source_snapshot_pins:
+  ai-agent-book: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+skills_version: 1.0.0
+workflows_version: 1.0.0
+updater_policy:
+  mode: manual
+  allowed_scopes: [security]
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

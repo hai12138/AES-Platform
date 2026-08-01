@@ -1,0 +1,6 @@
+candidate_id: CAND-bad
+title: 缺少知识来源
+proposed_level: SHOULD
+rationale: 该示例没有 source_knowledge，无法追溯。
+evidence_level: E2
+review_status: REVIEW_REQUIRED

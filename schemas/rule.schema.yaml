@@ -1,0 +1,61 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/rule.schema.yaml
+title: AES Rule
+description: >-
+  AES Lab 规则契约（Rule）。表示一条可被校验器执行的规则；正式规则使用
+  standard-rule.schema.yaml，本契约是其精简/运行时形态。
+x-related-schemas: [standard-rule, rule-candidate, profile, validation-result]
+type: object
+additionalProperties: true
+required:
+  - rule_id
+  - title
+  - domain
+  - level
+  - status
+  - verification_type
+  - evidence_level
+  - version
+properties:
+  rule_id:
+    type: string
+    pattern: ^AES-[0-9]{3,4}-[0-9]{3}$
+  title:
+    type: string
+    minLength: 1
+  domain:
+    type: string
+    description: 规范领域编号，如 AES-600
+    pattern: ^AES-[0-9]{3,4}$
+  level:
+    type: string
+    enum: [MUST, MUST_NOT, SHOULD, SHOULD_NOT, MAY]
+  status:
+    type: string
+    enum: [DRAFT, PROPOSED, EXPERIMENTAL, STABLE, DEPRECATED, REMOVED]
+  verification_type:
+    type: string
+    enum: [STATIC, RUNTIME, SEMANTIC, MANUAL, COMPOSITE]
+  evidence_level:
+    type: string
+    enum: [E0, E1, E2, E3, E4]
+  description:
+    type: string
+  rationale:
+    type: string
+  verification_strategy:
+    type: string
+  remediation:
+    type: string
+  applies_to:
+    type: array
+    items: {type: string}
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  created_at:
+    type: string
+    format: date-time
+  updated_at:
+    type: string
+    format: date-time

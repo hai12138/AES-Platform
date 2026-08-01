@@ -1,0 +1,64 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/source-snapshot.schema.yaml
+title: AES Source Snapshot
+description: >-
+  `ai-agent-book` 不可变快照契约。commit_sha 与 content_hash 保证来源固定与幂等同步。
+x-related-schemas: [source-block, knowledge-atom, experiment-manifest]
+type: object
+additionalProperties: true
+required:
+  - snapshot_id
+  - source_id
+  - repository
+  - commit_sha
+  - sync_time
+  - canonical_language
+  - canonical_path
+  - license
+  - content_hash
+properties:
+  snapshot_id:
+    type: string
+    minLength: 1
+  source_id:
+    type: string
+    const: ai-agent-book
+  repository:
+    type: string
+    minLength: 1
+  branch:
+    type: string
+  commit_sha:
+    type: string
+    pattern: ^[a-f0-9]{40}$
+  sync_time:
+    type: string
+    format: date-time
+  canonical_language:
+    type: string
+    const: zh-CN
+  canonical_path:
+    type: string
+    const: book/
+  license:
+    type: string
+    minLength: 1
+  file_count:
+    type: integer
+    minimum: 0
+  chapter_count:
+    type: integer
+    minimum: 0
+  experiment_count:
+    type: integer
+    minimum: 0
+    description: 动态发现，禁止硬编码
+  external_repository_count:
+    type: integer
+    minimum: 0
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+  parser_version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$

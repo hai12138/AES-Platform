@@ -1,0 +1,72 @@
+# Final architecture module dependency manifest (source of truth for aes-dev validate-architecture).
+# Layer order matters; a module may only depend on modules in the same or earlier layers.
+layers:
+  - foundation
+  - book-kernel
+  - evidence-kernel
+  - standards-kernel
+  - project-governance
+  - workflow-skills
+  - integration
+  - local-runtime
+
+modules:
+  aes-core:
+    layer: foundation
+    dependencies: []
+  aes-storage:
+    layer: foundation
+    dependencies: [aes-core]
+  aes-book:
+    layer: book-kernel
+    dependencies: [aes-core, aes-storage]
+  aes-knowledge:
+    layer: book-kernel
+    dependencies: [aes-core, aes-storage, aes-book]
+  aes-experiments:
+    layer: book-kernel
+    dependencies: [aes-core, aes-storage, aes-book]
+  aes-evidence:
+    layer: evidence-kernel
+    dependencies: [aes-core, aes-storage, aes-book, aes-knowledge, aes-experiments]
+  aes-standards:
+    layer: standards-kernel
+    dependencies: [aes-core, aes-storage, aes-book, aes-knowledge, aes-evidence, aes-experiments]
+  aes-inspector:
+    layer: project-governance
+    dependencies: [aes-core, aes-storage, aes-standards]
+  aes-evaluation:
+    layer: project-governance
+    dependencies: [aes-core, aes-storage, aes-standards, aes-experiments, aes-evidence]
+  aes-validator:
+    layer: project-governance
+    dependencies: [aes-core, aes-storage, aes-inspector, aes-standards, aes-evaluation, aes-evidence]
+  aes-migration:
+    layer: project-governance
+    dependencies: [aes-core, aes-storage, aes-inspector, aes-validator, aes-evaluation, aes-standards]
+  aes-workflows:
+    layer: workflow-skills
+    dependencies: [aes-core, aes-standards, aes-validator, aes-evaluation]
+  aes-skills:
+    layer: workflow-skills
+    dependencies: [aes-core, aes-workflows, aes-validator, aes-evaluation]
+  aes-mcp:
+    layer: integration
+    dependencies:
+      [aes-core, aes-standards, aes-knowledge, aes-evidence, aes-experiments, aes-inspector,
+       aes-validator, aes-evaluation, aes-workflows, aes-skills, aes-migration]
+  aes-adapters:
+    layer: integration
+    dependencies: [aes-core, aes-skills, aes-mcp, aes-migration]
+  aes-updater:
+    layer: local-runtime
+    dependencies: [aes-core, aes-storage, aes-standards, aes-knowledge, aes-evidence]
+  aes-api:
+    layer: local-runtime
+    dependencies:
+      [aes-core, aes-storage, aes-standards, aes-knowledge, aes-evidence, aes-experiments,
+       aes-inspector, aes-validator, aes-evaluation, aes-workflows, aes-skills, aes-mcp,
+       aes-adapters, aes-migration, aes-updater]
+  aes-cli:
+    layer: local-runtime
+    dependencies: [aes-core, aes-api, aes-updater]

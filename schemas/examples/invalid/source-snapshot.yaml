@@ -1,0 +1,9 @@
+snapshot_id: snap-bad
+source_id: ai-agent-book
+repository: https://github.com/ai-agent-book/ai-agent-book
+commit_sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sync_time: "2026-08-01T00:00:00Z"
+canonical_language: en-US
+canonical_path: book/
+license: CC-BY-SA-4.0
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

@@ -1,0 +1,106 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/experiment-manifest.schema.yaml
+title: AES Experiment Manifest
+description: >-
+  实验登记契约。upstream_status 与 aes_status 分离；
+  必须有真实验收门禁；目录存在不等于通过。
+x-related-schemas: [source-snapshot, experiment-result, evidence]
+type: object
+additionalProperties: true
+required:
+  - experiment_id
+  - chapter
+  - title
+  - source_snapshot
+  - source_path
+  - purpose
+  - execution_protocol
+  - acceptance_gates
+  - upstream_status
+  - aes_status
+properties:
+  experiment_id:
+    type: string
+    pattern: ^EXP-([a-z0-9]+-)*[a-z0-9]+$
+  chapter:
+    type: string
+    minLength: 1
+  title:
+    type: string
+    minLength: 1
+  source_snapshot:
+    type: string
+    minLength: 1
+  source_path:
+    type: string
+    minLength: 1
+  external_repository:
+    type: [string, "null"]
+  external_commit:
+    type: [string, "null"]
+  license:
+    type: [string, "null"]
+  purpose:
+    type: string
+    minLength: 1
+  hypotheses:
+    type: array
+    items: {type: string}
+  inputs:
+    type: array
+    items: {type: string}
+  environment:
+    type: object
+    additionalProperties: true
+  dependencies:
+    type: array
+    items: {type: string}
+  hardware:
+    type: object
+    additionalProperties: true
+  credentials:
+    type: array
+    items:
+      type: string
+      description: 凭据引用/占位，禁止明文
+  execution_protocol:
+    type: string
+    minLength: 1
+  metrics:
+    type: array
+    items: {type: string}
+  acceptance_gates:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [gate_id, description]
+      properties:
+        gate_id:
+          type: string
+        description:
+          type: string
+        check:
+          type: string
+  upstream_status:
+    type: string
+    minLength: 1
+  aes_status:
+    type: string
+    enum:
+      - DISCOVERED
+      - REGISTERED
+      - DEPENDENCY_BLOCKED
+      - READY
+      - RUNNING
+      - PASSED
+      - FAILED
+      - PARTIAL
+      - NOT_REPRODUCIBLE
+      - SKIPPED
+  last_run:
+    type: [string, "null"]
+    format: date-time
+  evidence_artifacts:
+    type: array
+    items: {type: string}

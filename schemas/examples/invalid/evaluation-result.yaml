@@ -1,0 +1,8 @@
+result_id: evres-bad
+dataset_id: DS-0001
+run_id: run-bad
+task_results:
+  - task_id: t-0001
+    passed: true
+status: SKIPPED
+finished_at: "2026-08-01T01:02:00Z"

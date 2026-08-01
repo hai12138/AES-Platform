@@ -1,0 +1,5 @@
+adapter_id: adapter-bad
+tool_name: visual-studio
+version: "1.0.0"
+supports_skills: true
+supports_mcp_tools: true

@@ -1,0 +1,71 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/skill-manifest.schema.yaml
+title: AES Skill Manifest
+description: >-
+  Skill 清单契约（开放 Agent Skills 格式）。Skill 不保存完整书籍正文，
+  判定必须引用 Validator / Evaluation Result。
+x-related-schemas: [workflow-definition, adapter-capability, evaluation-dataset]
+type: object
+additionalProperties: true
+required:
+  - skill_id
+  - name
+  - version
+  - format
+  - path
+  - workflows
+  - license
+properties:
+  skill_id:
+    type: string
+    pattern: ^aes-[a-z0-9-]+$
+  name:
+    type: string
+    minLength: 1
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  description:
+    type: string
+  format:
+    type: string
+    const: OPEN_AGENT_SKILLS
+  path:
+    type: string
+    minLength: 1
+  entry:
+    type: string
+    const: SKILL.md
+  scripts:
+    type: array
+    items: {type: string}
+  references:
+    type: array
+    items: {type: string}
+  assets:
+    type: array
+    items: {type: string}
+  tests:
+    type: array
+    items: {type: string}
+  capabilities:
+    type: array
+    items: {type: string}
+  workflows:
+    type: array
+    minItems: 1
+    items: {type: string}
+  eval_refs:
+    type: array
+    items: {type: string}
+  profiles:
+    type: array
+    items: {type: string}
+  license:
+    type: string
+    minLength: 1
+  author:
+    type: string
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$

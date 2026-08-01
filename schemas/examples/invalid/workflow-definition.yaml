@@ -1,0 +1,4 @@
+workflow_id: wf-bad
+name: 空步骤工作流
+version: 1.0.0
+steps: []

@@ -1,0 +1,26 @@
+plan_id: migplan-0001
+project_root: D:/projects/demo-agent
+baseline_report_ref: val-0001
+target_profiles: [base-agent, tool-agent]
+gap_analysis:
+  - finding_id: f-0001
+    rule_id: AES-600-001
+    gap: 硬编码凭据
+worktree_branch: aes-migration/migplan-0001
+dry_run_supported: true
+rollback_strategy: 每阶段独立提交，失败回滚该阶段提交。
+estimated_risk: LOW
+stages:
+  - stage_id: s1
+    title: 凭据外置
+    findings_covered: [f-0001]
+    actions:
+      - action_id: a-0001
+        type: FILE_EDIT
+        target_paths: [src/agent.py]
+        content_ref: templates/credential-refactor
+    tests: [pytest tests/unit]
+    rollback: git revert s1
+    approval_required: true
+created_at: "2026-08-01T00:00:00Z"
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

@@ -1,0 +1,59 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/project-lock.schema.yaml
+title: AES Project Lock
+description: >-
+  项目版本锁定契约：规范版本、来源快照固定与升级策略。
+  上游知识更新不得改变已有项目锁定版本。
+x-related-schemas: [standard-rule, source-snapshot, update-bundle]
+type: object
+additionalProperties: true
+required:
+  - lock_id
+  - project_root
+  - aes_version
+  - standards_version
+  - locked_at
+properties:
+  lock_id:
+    type: string
+    minLength: 1
+  project_root:
+    type: string
+    minLength: 1
+  aes_version:
+    type: string
+    minLength: 1
+  locked_at:
+    type: string
+    format: date-time
+  standards_version:
+    type: string
+    minLength: 1
+  rules_version:
+    type: string
+  profiles:
+    type: array
+    items: {type: string}
+  source_snapshot_pins:
+    type: object
+    additionalProperties:
+      type: string
+      pattern: ^[a-f0-9]{40}$
+  skills_version:
+    type: string
+  workflows_version:
+    type: string
+  updater_policy:
+    type: object
+    required: [mode]
+    additionalProperties: true
+    properties:
+      mode:
+        type: string
+        enum: [auto, manual]
+      allowed_scopes:
+        type: array
+        items: {type: string}
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$

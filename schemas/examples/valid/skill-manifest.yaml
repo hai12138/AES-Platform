@@ -1,0 +1,18 @@
+skill_id: aes-audit-agent-project
+name: Audit Agent Project
+version: 1.0.0
+description: 审计 Agent 项目并生成合规报告。
+format: OPEN_AGENT_SKILLS
+path: skills/source/aes-audit-agent-project/
+entry: SKILL.md
+scripts: [scripts/audit.sh]
+references: [references/rules.md]
+assets: []
+tests: [tests/test_audit.py]
+capabilities: [cli, mcp]
+workflows: [wf-audit-agent-project]
+eval_refs: [DS-0001]
+profiles: [coding-agent]
+license: Apache-2.0
+author: AES Lab
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

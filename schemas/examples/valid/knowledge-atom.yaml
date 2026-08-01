@@ -1,0 +1,20 @@
+knowledge_id: KA-aab-0001
+type: Principle
+title: 上下文窗口是稀缺资源
+statement: Agent 应将有限的上下文窗口用于高价值信息。
+description: 上下文窗口是 Agent 决策的关键约束。
+applies_to: [conversational-agent, coding-agent]
+preconditions: []
+recommended_actions: [优先引用而非复制全文]
+prohibited_actions: [无限制地拼接历史]
+limitations: [不同模型窗口大小不同]
+exceptions: []
+source_blocks:
+  - AAB:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:book/ch-01.md:abc123:12
+generation_method: DETERMINISTIC
+model_provider: null
+model_version: null
+prompt_version: null
+review_status: ACCEPTED
+confidence: 0.9
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

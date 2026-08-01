@@ -1,0 +1,31 @@
+# AES Lab 文档索引
+
+## 最高基线
+
+* [AES-LAB-FINAL-DEVELOPMENT-PLAN.md](product/AES-LAB-FINAL-DEVELOPMENT-PLAN.md)（FROZEN BASELINE）
+
+## 架构设计（S0 FREEZE）
+
+* [PRODUCT-REQUIREMENTS.md](architecture/PRODUCT-REQUIREMENTS.md)
+* [SYSTEM-ARCHITECTURE.md](architecture/SYSTEM-ARCHITECTURE.md)
+* [DOMAIN-MODEL.md](architecture/DOMAIN-MODEL.md)
+* [BOOK-KERNEL-DESIGN.md](architecture/BOOK-KERNEL-DESIGN.md)
+* [EVIDENCE-MODEL.md](architecture/EVIDENCE-MODEL.md)
+* [EXPERIMENT-MODEL.md](architecture/EXPERIMENT-MODEL.md)
+* [STANDARDS-MODEL.md](architecture/STANDARDS-MODEL.md)
+* [SKILLS-ARCHITECTURE.md](architecture/SKILLS-ARCHITECTURE.md)
+* [ADAPTER-ARCHITECTURE.md](architecture/ADAPTER-ARCHITECTURE.md)
+* [STORAGE-MODEL.md](architecture/STORAGE-MODEL.md)
+* [SECURITY-MODEL.md](architecture/SECURITY-MODEL.md)
+* [UPDATE-MODEL.md](architecture/UPDATE-MODEL.md)
+* [COMPATIBILITY-MATRIX.md](architecture/COMPATIBILITY-MATRIX.md)
+* [TEST-STRATEGY.md](architecture/TEST-STRATEGY.md)
+
+## 其它权威文档
+
+* [MILESTONES.md](../MILESTONES.md)
+* [AGENTS.md](../AGENTS.md)
+
+## ADR
+
+* [ADR 索引](adr/README.md)

@@ -1,0 +1,10 @@
+evidence_id: ev-0001
+kind: EXPERIMENT_RUN
+level: E3
+subject_type: ExperimentRun
+subject_id: run-exp-0001
+artifact_path: experiments/fixtures/exp-0001/results.json
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+produced_by: aes-experiments/0.1.0
+produced_at: "2026-08-01T00:00:00Z"
+notes: 本地复现实验通过全部验收门禁。

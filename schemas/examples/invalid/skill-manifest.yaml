@@ -1,0 +1,7 @@
+skill_id: aes-broken
+name: Broken Skill
+version: 1.0.0
+format: CUSTOM_FORMAT
+path: skills/source/aes-broken/
+workflows: [wf-audit-agent-project]
+license: Apache-2.0

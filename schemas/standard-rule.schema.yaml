@@ -1,0 +1,103 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/standard-rule.schema.yaml
+title: AES Standard Rule
+description: >-
+  正式规范契约。provenance 必须可追溯；
+  STABLE 要求证据等级 E3/E4；STABLE 且 MUST 要求 E4（E0 不得成为稳定 MUST）。
+x-related-schemas: [rule-candidate, knowledge-atom, evidence, profile, validation-result]
+type: object
+additionalProperties: true
+required:
+  - rule_id
+  - title
+  - domain
+  - level
+  - status
+  - verification_type
+  - evidence_level
+  - provenance
+  - version
+properties:
+  rule_id:
+    type: string
+    pattern: ^AES-[0-9]{3,4}-[0-9]{3}$
+  title:
+    type: string
+    minLength: 1
+  domain:
+    type: string
+    pattern: ^AES-[0-9]{3,4}$
+  level:
+    type: string
+    enum: [MUST, MUST_NOT, SHOULD, SHOULD_NOT, MAY]
+  status:
+    type: string
+    enum: [DRAFT, PROPOSED, EXPERIMENTAL, STABLE, DEPRECATED, REMOVED]
+  verification_type:
+    type: string
+    enum: [STATIC, RUNTIME, SEMANTIC, MANUAL, COMPOSITE]
+  description:
+    type: string
+  applies_to:
+    type: string
+  rationale:
+    type: string
+  verification_strategy:
+    type: string
+  remediation:
+    type: string
+  evidence_level:
+    type: string
+    enum: [E0, E1, E2, E3, E4]
+  provenance:
+    type: object
+    required: [source_blocks]
+    additionalProperties: true
+    properties:
+      source_blocks:
+        type: array
+        minItems: 1
+        items: {type: string}
+      knowledge_atoms:
+        type: array
+        items: {type: string}
+      experiments:
+        type: array
+        items: {type: string}
+      candidate_id:
+        type: string
+  version:
+    type: string
+    pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+  effective_from:
+    type: string
+    format: date
+  supersedes:
+    type: array
+    items: {type: string}
+  parameters:
+    type: object
+    additionalProperties: true
+  exemptions_allowed:
+    type: boolean
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+allOf:
+  - if:
+      properties:
+        status: {const: STABLE}
+      required: [status]
+    then:
+      properties:
+        evidence_level:
+          enum: [E3, E4]
+  - if:
+      properties:
+        status: {const: STABLE}
+        level: {const: MUST}
+      required: [status, level]
+    then:
+      properties:
+        evidence_level:
+          const: E4

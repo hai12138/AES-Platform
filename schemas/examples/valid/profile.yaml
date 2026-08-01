@@ -1,0 +1,14 @@
+profile_id: rag-agent
+name: RAG Agent
+version: 1.0.0
+description: 面向 RAG 场景的规则、评估与 Skills 组合。
+base_profiles: [base-agent]
+enabled_rule_scopes: [AES-100, AES-300, AES-400, AES-700]
+rule_parameters:
+  AES-400-001:
+    chunk_size: 512
+protected_rule_scope: [AES-600-001]
+evaluations: [ds-rag-retrieval]
+skills: [aes-review-memory-rag]
+templates: [rag-agent-project]
+created_at: "2026-08-01T00:00:00Z"

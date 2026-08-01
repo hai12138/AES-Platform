@@ -1,0 +1,20 @@
+workflow_id: wf-audit-agent-project
+name: Agent 项目审计工作流
+version: 1.0.0
+description: 扫描、校验并生成审计报告。
+trigger_conditions: [用户请求审计项目]
+steps:
+  - step_id: inspect
+    action: aes project inspect
+    tool: CLI
+    inputs: {project_root: "{{project}}"}
+    outputs: {inventory: inventory_id}
+  - step_id: validate
+    action: aes project audit
+    tool: CLI
+    inputs: {inventory_id: "{{inventory}}"}
+    outputs: {validation: validation_id}
+skills_used: [aes-audit-agent-project]
+eval_refs: [DS-0001]
+status: ACTIVE
+content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

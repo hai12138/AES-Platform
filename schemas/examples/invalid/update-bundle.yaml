@@ -1,0 +1,6 @@
+bundle_id: aes-update-bad
+version: 0.2.0
+kind: INCREMENTAL
+contents:
+  - path: packages/aes-standards/
+    content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

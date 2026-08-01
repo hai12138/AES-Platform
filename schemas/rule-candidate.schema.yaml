@@ -1,0 +1,51 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/rule-candidate.schema.yaml
+title: AES Rule Candidate
+description: >-
+  候选规范契约：从知识原子编译，必须引用至少一个知识原子并记录证据等级。
+x-related-schemas: [knowledge-atom, standard-rule, evidence]
+type: object
+additionalProperties: true
+required:
+  - candidate_id
+  - title
+  - proposed_level
+  - rationale
+  - source_knowledge
+  - evidence_level
+  - review_status
+properties:
+  candidate_id:
+    type: string
+    pattern: ^CAND-[0-9]+$
+  title:
+    type: string
+    minLength: 1
+  proposed_level:
+    type: string
+    enum: [MUST, MUST_NOT, SHOULD, SHOULD_NOT, MAY]
+  applies_to:
+    type: string
+  rationale:
+    type: string
+    minLength: 1
+  verification_strategy:
+    type: string
+  remediation:
+    type: string
+  source_knowledge:
+    type: array
+    minItems: 1
+    items: {type: string}
+  source_experiments:
+    type: array
+    items: {type: string}
+  evidence_level:
+    type: string
+    enum: [E0, E1, E2, E3, E4]
+  review_status:
+    type: string
+    enum: [GENERATED, REVIEW_REQUIRED, ACCEPTED, REJECTED, SUPERSEDED]
+  content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$

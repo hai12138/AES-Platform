@@ -1,0 +1,6 @@
+manifest_id: compat-bad
+aes_version: 0.1.0
+generated_at: "2026-08-01T00:00:00Z"
+platforms:
+  - os: freebsd
+    status: SUPPORTED

@@ -1,0 +1,90 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://aes-lab.dev/schemas/validation-result.schema.yaml
+title: AES Validation Result
+description: >-
+  静态校验报告契约。每条 finding 必须带 rule_id 与 file_path；
+  REVIEW_REQUIRED 与确定性失败分离。
+x-related-schemas: [project-inventory, standard-rule, evidence, migration-plan]
+type: object
+additionalProperties: true
+required:
+  - validation_id
+  - project_root
+  - aes_rule_version
+  - findings
+  - summary
+properties:
+  validation_id:
+    type: string
+    minLength: 1
+  project_root:
+    type: string
+    minLength: 1
+  inventory_id:
+    type: string
+  profile:
+    type: string
+  aes_rule_version:
+    type: string
+    minLength: 1
+  findings:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [finding_id, rule_id, severity, status, file_path]
+      properties:
+        finding_id:
+          type: string
+        rule_id:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+        status:
+          type: string
+          enum: [PASS, FAIL, WARNING, REVIEW_REQUIRED, NOT_APPLICABLE]
+        file_path:
+          type: string
+        line_start:
+          type: integer
+          minimum: 1
+        line_end:
+          type: integer
+          minimum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        message:
+          type: string
+        evidence_refs:
+          type: array
+          items: {type: string}
+        remediation:
+          type: string
+  summary:
+    type: object
+    required: [passed, failed, review_required]
+    additionalProperties: true
+    properties:
+      passed:
+        type: integer
+        minimum: 0
+      failed:
+        type: integer
+        minimum: 0
+      warning:
+        type: integer
+        minimum: 0
+      review_required:
+        type: integer
+        minimum: 0
+      not_applicable:
+        type: integer
+        minimum: 0
+  created_at:
+    type: string
+    format: date-time
+  validator_version:
+    type: string

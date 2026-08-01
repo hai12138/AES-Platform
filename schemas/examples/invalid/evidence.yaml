@@ -1,0 +1,6 @@
+evidence_id: ev-bad
+kind: NOT_A_KIND
+level: E3
+subject_type: ExperimentRun
+subject_id: run-0001
+produced_at: "2026-08-01T00:00:00Z"

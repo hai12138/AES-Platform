@@ -1,0 +1,7 @@
+lock_id: lock-bad
+project_root: D:/projects/demo-agent
+aes_version: 0.1.0
+standards_version: standards-2026-08-01
+locked_at: "2026-08-01T00:00:00Z"
+updater_policy:
+  mode: always

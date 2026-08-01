@@ -1,0 +1,25 @@
+inventory_id: inv-0001
+project_root: D:/projects/demo-agent
+scanned_at: "2026-08-01T00:00:00Z"
+tool_versions:
+  aes_version: 0.1.0
+  parsers:
+    yaml: "1.0"
+profile_recommendations:
+  - profile_id: tool-agent
+    confidence: 0.85
+    rationale: 检测到工具定义与 MCP 配置。
+files:
+  - path: src/agent.py
+    kind: SOURCE
+    language: python
+    size: 2048
+    content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    detected_frameworks: [langchain]
+  - path: .mcp.json
+    kind: AGENT_CONFIG
+    language: json
+    size: 512
+agents_detected: [claude-code, codex]
+summary:
+  file_count: 2

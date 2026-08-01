@@ -1,0 +1,28 @@
+result_id: res-0001
+experiment_id: EXP-aab-0001
+run_id: run-0001
+status: PASSED
+started_at: "2026-08-01T01:00:00Z"
+finished_at: "2026-08-01T01:05:00Z"
+environment:
+  os: windows
+  python_version: "3.12.7"
+  hardware: x86_64
+acceptance_gate_results:
+  - gate_id: gate-1
+    passed: true
+    evidence: recovery_rate=0.92
+  - gate_id: gate-2
+    passed: true
+    evidence: latency=1.2s
+metrics:
+  recovery_rate: 0.92
+  latency: 1.2
+evidence_artifacts:
+  - path: experiments/artifacts/run-0001/results.json
+    content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    kind: json
+runner_version: 0.1.0
+log_ref: experiments/artifacts/run-0001/run.log
+exit_code: 0
+summary: 全部验收门禁通过。

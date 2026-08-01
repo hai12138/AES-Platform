@@ -1,0 +1,15 @@
+rule_id: AES-600-001
+title: 禁止在 Agent 指令中硬编码凭据
+domain: AES-600
+level: MUST
+status: STABLE
+verification_type: STATIC
+evidence_level: E4
+description: Agent 项目不得在指令、配置或代码中硬编码 API 凭据。
+rationale: 硬编码凭据会随仓库泄露，且无法轮换。
+verification_strategy: 扫描项目文件中疑似凭据模式并报告文件与行号。
+remediation: 迁移到环境变量或受管密钥存储。
+applies_to: [coding-agent, tool-agent]
+version: 1.0.0
+created_at: "2026-08-01T00:00:00Z"
+updated_at: "2026-08-01T00:00:00Z"

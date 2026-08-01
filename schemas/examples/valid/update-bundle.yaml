@@ -1,0 +1,23 @@
+bundle_id: aes-update-0.2.0
+version: 0.2.0
+kind: INCREMENTAL
+platform: all
+requires_aes_version: 0.1.0
+contents:
+  - path: packages/aes-standards/
+    content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    size: 2048
+schema_migrations:
+  - migration_id: mig-0001
+    applies_from: "1"
+    applies_to: "2"
+    rollback: true
+compatibility:
+  min_aes_version: 0.1.0
+  max_aes_version: 0.2.0
+changelog: 新增豁免期限校验。
+signature:
+  algorithm: ed25519
+  value: c2lnbg==
+  public_key_ref: registry/updates/keys/aes-signing.pub
+created_at: "2026-08-01T00:00:00Z"

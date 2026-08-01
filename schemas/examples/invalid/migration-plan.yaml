@@ -1,0 +1,11 @@
+plan_id: migplan-bad
+project_root: D:/projects/demo-agent
+baseline_report_ref: val-0001
+target_profiles: [tool-agent]
+stages:
+  - stage_id: s1
+    title: 阶段一
+    actions:
+      - action_id: a-0001
+        type: FILE_EDIT
+        target_paths: [src/agent.py]
