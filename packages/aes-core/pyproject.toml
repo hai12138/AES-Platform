@@ -1,0 +1,16 @@
+[project]
+name = "aes-core"
+version = "0.1.0"
+description = "AES Lab core runtime: config, errors, logging, events, plugins, providers, paths, file transactions, versioning"
+requires-python = ">=3.12"
+dependencies = [
+    "PyYAML>=6.0",
+    "pydantic>=2.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aes_core"]

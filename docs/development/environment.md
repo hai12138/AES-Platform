@@ -1,0 +1,46 @@
+# AES Lab 开发环境说明
+
+## 1. 本机 uv 缓存目录权限限制（环境事实，非产品缺陷）
+
+本机默认 uv 缓存目录 `C:\Users\董志海\AppData\Local\uv\cache` 存在权限限制
+（初始化时报 `os error 183`），导致裸执行 `uv sync` / `uv run` 失败。
+
+开发与验收命令统一使用可配置缓存目录变通执行：
+
+```powershell
+$env:UV_CACHE_DIR = Join-Path $env:TEMP 'aes-uv-cache'
+uv sync
+uv run pytest tests/contract
+```
+
+该问题与 AES Lab 产品无关：uv 缓存目录本身支持通过环境变量配置。
+
+## 2. 可配置缓存目录（产品侧约定）
+
+* 产品配置提供可选的 `cache.dir` 键（`ConfigSchema.cache_dir`），默认由平台解析，**不得硬编码任何本机临时路径**；
+* 任何阶段不得把 `$env:TEMP`、具体用户名或机器路径写入产品代码；
+* 日志与报告不得记录用户级绝对路径作为配置依据。
+
+## 3. 常用命令
+
+```powershell
+$env:UV_CACHE_DIR = Join-Path $env:TEMP 'aes-uv-cache'
+uv sync
+uv run pytest tests/unit
+uv run pytest tests/integration
+uv run pytest tests/contract
+uv run pytest tests/security
+uv run pytest tests/cross-platform
+uv run pytest tests/acceptance
+uv run aes-dev validate-schemas
+uv run aes-dev validate-doc-links
+uv run aes-dev validate-architecture
+uv run aes-dev validate-milestones
+uv run aes-dev validate-traceability-model
+```
+
+## 4. 平台说明
+
+* 开发主力平台：Windows（本机）；
+* Linux/macOS 由 cross-platform 测试与后续阶段验收覆盖；
+* 路径语义、环境变量解析、文件事务在不同平台的行为差异均有测试覆盖。

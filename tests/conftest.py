@@ -1,4 +1,4 @@
-"""Shared fixtures for contract tests."""
+"""Shared fixtures for the whole test suite."""
 
 from __future__ import annotations
 
@@ -10,4 +10,4 @@ import pytest
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     """Repository root (D:/product/AES-Platform)."""
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[1]
