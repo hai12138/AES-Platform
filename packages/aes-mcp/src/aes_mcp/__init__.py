@@ -1,0 +1,15 @@
+"""AES Lab MCP Server package (S11)."""
+
+from aes_mcp.version import (
+    LATEST_PROTOCOL_VERSION,
+    LEGACY_PROTOCOL_VERSION,
+    MCP_SERVER_VERSION,
+    PROTOCOL_VERSIONS,
+)
+
+__all__ = [
+    "MCP_SERVER_VERSION",
+    "PROTOCOL_VERSIONS",
+    "LATEST_PROTOCOL_VERSION",
+    "LEGACY_PROTOCOL_VERSION",
+]

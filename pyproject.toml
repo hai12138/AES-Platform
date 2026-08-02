@@ -16,6 +16,8 @@ dependencies = [
     "aes-evaluation",
     "aes-workflows",
     "aes-skills",
+    "aes-mcp",
+    "aes-adapters",
     "aes-cli",
 ]
 
@@ -40,6 +42,8 @@ members = [
     "packages/aes-evaluation",
     "packages/aes-workflows",
     "packages/aes-skills",
+    "packages/aes-mcp",
+    "packages/aes-adapters",
     "packages/aes-cli",
 ]
 
@@ -56,6 +60,8 @@ aes-validator = { workspace = true }
 aes-evaluation = { workspace = true }
 aes-workflows = { workspace = true }
 aes-skills = { workspace = true }
+aes-mcp = { workspace = true }
+aes-adapters = { workspace = true }
 aes-cli = { workspace = true }
 
 [tool.pytest.ini_options]

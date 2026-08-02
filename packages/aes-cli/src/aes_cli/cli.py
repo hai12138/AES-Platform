@@ -70,6 +70,9 @@ from aes_workflows.service import WorkflowService
 from aes_workflows.storage.repository import WorkflowRepository
 from aes_skills.service import SkillService
 from aes_skills.storage.repository import SkillRepository
+from aes_adapters.service import IntegrationService
+from aes_adapters.storage.repository import HostAdapterRepository
+from aes_cli.host_commands import adapters_app, mcp_app, tools_app
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -110,6 +113,9 @@ workflow_app = typer.Typer(help="Workflow engine (S10)")
 app.add_typer(workflow_app, name="workflow")
 skills_app = typer.Typer(help="Canonical Skill Compiler (S10)")
 app.add_typer(skills_app, name="skills")
+app.add_typer(mcp_app, name="mcp")
+app.add_typer(tools_app, name="tools")
+app.add_typer(adapters_app, name="adapters")
 
 
 def _runtime() -> RuntimeConfig:
@@ -2484,6 +2490,89 @@ def skills_report(
     with _errors():
         _handle, service, _repository, _workflow_service = _skill_components()
         _emit(service.report(eval_run_id), as_json)
+
+
+@skills_app.command("install")
+def skills_install(
+    skill_id: str = typer.Argument("", help="skill id (or --all)"),
+    all_skills: bool = typer.Option(False, "--all"),
+    host: str = typer.Option(..., "--host", help="host id (e.g. claude-code)"),
+    scope: str = typer.Option("project", "--scope"),
+    target: str = typer.Option(".", "--target"),
+    skills_root: str = typer.Option("", "--skills-root"),
+    approval_id: str = typer.Option("", "--approval-id"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Install one (or all) canonical skills into a host through its adapter."""
+    with _errors():
+        config = _runtime()
+        handle = _open_storage(config)
+        home = Path(str(config.get("aes_home") or default_aes_home()))
+        service = IntegrationService(
+            HostAdapterRepository(handle),
+            state_root=home / "integrations",
+        )
+        canonical_root = Path(skills_root) if skills_root else Path(__file__).resolve().parents[4] / "skills"
+        if not skill_id and not all_skills:
+            typer.echo("provide <skill-id> or --all", err=True)
+            raise typer.Exit(2)
+        skills = None if all_skills else [skill_id]
+        if dry_run:
+            plan = service.plan(
+                host=host,
+                scope=scope,
+                skills=skills,
+                target_root=Path(target),
+                canonical_root=canonical_root,
+            )
+            _emit({"plan": plan.to_dict(), "approval_required": True}, as_json)
+            return
+        if not approval_id:
+            typer.echo(
+                "installation requires explicit approval: dry-run, then `aes tools approve <plan-id>` "
+                "and pass --approval-id",
+                err=True,
+            )
+            raise typer.Exit(3)
+        approval = service.approval_status(approval_id)
+        if approval is None or approval["decision"] != "APPROVED":
+            typer.echo(f"approval {approval_id} is not approved", err=True)
+            raise typer.Exit(3)
+        result = service.install(
+            host=host,
+            scope=scope,
+            approved=True,
+            target_root=Path(target),
+            canonical_root=canonical_root,
+            skills=skills,
+            plan_id=approval["plan_id"],
+        )
+        _emit(result, as_json)
+
+
+@skills_app.command("uninstall")
+def skills_uninstall(
+    skill_id: str = typer.Argument(...),
+    host: str = typer.Option(..., "--host"),
+    scope: str = typer.Option("project", "--scope"),
+    approved: bool = typer.Option(False, "--approved"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Uninstall AES managed content for a skill from a host."""
+    with _errors():
+        config = _runtime()
+        handle = _open_storage(config)
+        home = Path(str(config.get("aes_home") or default_aes_home()))
+        service = IntegrationService(
+            HostAdapterRepository(handle),
+            state_root=home / "integrations",
+        )
+        _emit(
+            service.uninstall(host=host, scope=scope, approved=approved, dry_run=dry_run),
+            as_json,
+        )
 
 
 if __name__ == "__main__":
