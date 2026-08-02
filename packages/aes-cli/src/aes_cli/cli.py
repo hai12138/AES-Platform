@@ -19,6 +19,9 @@ from aes_core.errors import AesError
 from aes_knowledge.atomizer import KnowledgeAtomizer
 from aes_knowledge.evidence import EvidenceGraph, TraceService
 from aes_knowledge.storage.repository import KnowledgeRepository
+from aes_experiments.evidence import ExperimentEvidence
+from aes_experiments.service import ExperimentService
+from aes_experiments.storage.repository import ExperimentRepository
 from aes_storage.engine import StorageHandle, create_engine, is_initialized, open_storage
 from aes_storage.migrate import upgrade_to_head
 
@@ -29,6 +32,8 @@ knowledge_app = typer.Typer(help="Knowledge Atomizer and Evidence Graph")
 app.add_typer(knowledge_app, name="knowledge")
 evidence_app = typer.Typer(help="Evidence Graph queries")
 app.add_typer(evidence_app, name="evidence")
+experiment_app = typer.Typer(help="Experiment Registry and Harness")
+app.add_typer(experiment_app, name="experiment")
 
 
 def _runtime() -> RuntimeConfig:
@@ -80,6 +85,30 @@ def _knowledge_components():
     trace = TraceService(knowledge_repository, compiler_repository)
     graph = EvidenceGraph(knowledge_repository)
     return handle, atomizer, trace, graph, knowledge_repository, compiler_repository
+
+
+def _experiment_components():
+    config = _runtime()
+    handle = _open_storage(config)
+    source_repository = SourceRepository(handle)
+    compiler_repository = CompilerRepository(handle)
+    experiment_repository = ExperimentRepository(handle)
+    evidence = ExperimentEvidence(handle)
+    configured = config.get("experiments.root")
+    if configured:
+        experiments_root = Path(str(configured)).expanduser().resolve()
+    else:
+        home = Path(str(config.get("aes_home") or default_aes_home()))
+        experiments_root = (home / "experiments" / "workspaces").resolve()
+    service = ExperimentService(
+        repository=experiment_repository,
+        compiler_repository=compiler_repository,
+        source_repository=source_repository,
+        evidence=evidence,
+        experiments_root=experiments_root,
+        sources_root=_sources_root(config),
+    )
+    return handle, service
 
 
 def _resolve_snapshot(repository: SourceRepository, value: str):
@@ -450,6 +479,321 @@ def _shortest_path(graph: EvidenceGraph, start: str, target: str) -> list[str]:
                 seen.add(neighbor)
                 queue.append(path + [neighbor])
     return []
+
+
+# ---------------------------------------------------------------- experiment
+@experiment_app.command("discover")
+def experiment_discover(
+    compile_run: str = typer.Argument(...),
+    incremental: bool = typer.Option(True, "--incremental/--no-incremental"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Discover experiment candidates from a compile run."""
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.discover(compile_run, incremental=incremental), as_json)
+
+
+@experiment_app.command("candidates")
+def experiment_candidates(
+    status: str = typer.Option(None, "--status"),
+    compile_run: str = typer.Option(None, "--compile-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.candidates(status=status, compile_run_id=compile_run), as_json)
+
+
+@experiment_app.command("inspect")
+def experiment_inspect(
+    experiment_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.inspect(experiment_id), as_json)
+
+
+@experiment_app.command("review")
+def experiment_review(
+    candidate_id: str = typer.Argument(None, help="optional candidate id"),
+    register: bool = typer.Option(False, "--register", help="register the candidate"),
+    reject: bool = typer.Option(False, "--reject", help="reject the candidate"),
+    reason: str = typer.Option(None, "--reason", help="review reason"),
+    experiment_type: str = typer.Option(None, "--experiment-type"),
+    run_step: list[str] = typer.Option(None, "--run-step", help="argv step (repeatable)"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Show the review queue or act on one candidate."""
+    with _errors():
+        _handle, service = _experiment_components()
+        if candidate_id is None:
+            _emit(service.review_queue(), as_json)
+            return
+        plan = {
+            "candidate_id": candidate_id,
+            "action": "REGISTER" if register else "REJECT" if reject else "INSPECT",
+            "reason": reason,
+        }
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        if register:
+            if not reason:
+                typer.echo("--reason is required for --register", err=True)
+                raise typer.Exit(2)
+            steps = [step.split() for step in (run_step or [])]
+            _emit(
+                service.register(
+                    candidate_id,
+                    reason=reason,
+                    experiment_type=experiment_type,
+                    run_steps=steps or None,
+                ),
+                as_json,
+            )
+        elif reject:
+            if not reason:
+                typer.echo("--reason is required for --reject", err=True)
+                raise typer.Exit(2)
+            _emit(service.reject(candidate_id, reason=reason), as_json)
+        else:
+            candidate = next(
+                (item for item in service.candidates() if item["candidate_id"] == candidate_id),
+                None,
+            )
+            _emit(candidate or {"candidate_id": candidate_id, "detail": "not found"}, as_json)
+
+
+@experiment_app.command("register")
+def experiment_register(
+    candidate_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    experiment_type: str = typer.Option("READING_ONLY", "--experiment-type"),
+    run_step: list[str] = typer.Option(None, "--run-step", help="argv step (repeatable)"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        plan = {"action": "REGISTER", "candidate_id": candidate_id, "reason": reason}
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        steps = [step.split() for step in (run_step or [])]
+        _emit(
+            service.register(
+                candidate_id,
+                reason=reason,
+                experiment_type=experiment_type,
+                run_steps=steps or None,
+            ),
+            as_json,
+        )
+
+
+@experiment_app.command("reject")
+def experiment_reject(
+    candidate_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        plan = {"action": "REJECT", "candidate_id": candidate_id, "reason": reason}
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        _emit(service.reject(candidate_id, reason=reason), as_json)
+
+
+@experiment_app.command("prepare")
+def experiment_prepare(
+    experiment_id: str = typer.Argument(...),
+    dependency_ok: bool = typer.Option(True, "--dependency-ok/--no-dependency-ok"),
+    credential_ok: bool = typer.Option(True, "--credential-ok/--no-credential-ok"),
+    hardware_ok: bool = typer.Option(True, "--hardware-ok/--no-hardware-ok"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(
+            service.prepare(
+                experiment_id,
+                dependency_ok=dependency_ok,
+                credential_ok=credential_ok,
+                hardware_ok=hardware_ok,
+            ),
+            as_json,
+        )
+
+
+@experiment_app.command("approve")
+def experiment_approve(
+    experiment_id: str = typer.Argument(...),
+    operation: str = typer.Option(..., "--operation"),
+    scope: str = typer.Option("", "--scope"),
+    reason: str = typer.Option(..., "--reason"),
+    expires_hours: float = typer.Option(24.0, "--expires-hours"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Request an approval; run again with --approve-id to approve it."""
+    with _errors():
+        _handle, service = _experiment_components()
+        plan = {
+            "action": "REQUEST_APPROVAL",
+            "experiment_id": experiment_id,
+            "operation": operation,
+            "scope": scope,
+            "expires_hours": expires_hours,
+        }
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        _emit(
+            service.request_approval(
+                experiment_id,
+                operation,
+                scope=scope,
+                reason=reason,
+                expires_in_hours=expires_hours,
+            ),
+            as_json,
+        )
+
+
+@experiment_app.command("approve-decision")
+def experiment_approve_decision(
+    approval_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    deny: bool = typer.Option(False, "--deny"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        if deny:
+            _emit(service.deny(approval_id, reason=reason), as_json)
+        else:
+            _emit(service.approve(approval_id, reason=reason), as_json)
+
+
+@experiment_app.command("run")
+def experiment_run(
+    experiment_id: str = typer.Argument(...),
+    manifest_version: int = typer.Option(None, "--manifest-version"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    keep_workspace: bool = typer.Option(False, "--keep-workspace"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(
+            service.run(
+                experiment_id,
+                manifest_version=manifest_version,
+                dry_run=dry_run,
+                keep_workspace=keep_workspace,
+            ),
+            as_json,
+        )
+
+
+@experiment_app.command("cancel")
+def experiment_cancel(
+    run_id: str = typer.Argument(...),
+    reason: str = typer.Option("user cancelled", "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.cancel(run_id, reason=reason), as_json)
+
+
+@experiment_app.command("status")
+def experiment_status(
+    experiment_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.status(experiment_id), as_json)
+
+
+@experiment_app.command("runs")
+def experiment_runs(
+    experiment_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.runs(experiment_id), as_json)
+
+
+@experiment_app.command("result")
+def experiment_result(
+    run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.result(run_id), as_json)
+
+
+@experiment_app.command("report")
+def experiment_report(
+    experiment_id: str = typer.Argument(None, help="optional experiment filter"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.report(experiment_id), as_json)
+
+
+@experiment_app.command("artifacts")
+def experiment_artifacts(
+    run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.artifacts(run_id), as_json)
+
+
+@experiment_app.command("reproduce")
+def experiment_reproduce(
+    run_id: str = typer.Argument(...),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.reproduce(run_id, dry_run=dry_run), as_json)
+
+
+@experiment_app.command("review-result")
+def experiment_review_result(
+    result_id: str = typer.Argument(...),
+    decision: str = typer.Option("ACCEPT", "--decision"),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        service.review_result(result_id, reason=reason, decision=decision)
+        _emit({"result_id": result_id, "decision": decision, "applied": True}, as_json)
+
+
+@experiment_app.command("validate")
+def experiment_validate(
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _experiment_components()
+        _emit(service.validate(), as_json)
 
 
 if __name__ == "__main__":

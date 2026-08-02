@@ -27,7 +27,18 @@ properties:
     minLength: 1
   status:
     type: string
-    enum: [PASSED, FAILED, PARTIAL, NOT_REPRODUCIBLE, SKIPPED]
+    # ADR-0004 (v1.1): added INCONCLUSIVE / ENVIRONMENT_BLOCKED /
+    # DEPENDENCY_BLOCKED / INVALID; frozen values unchanged.
+    enum:
+      - PASSED
+      - FAILED
+      - PARTIAL
+      - NOT_REPRODUCIBLE
+      - SKIPPED
+      - INCONCLUSIVE
+      - ENVIRONMENT_BLOCKED
+      - DEPENDENCY_BLOCKED
+      - INVALID
   started_at:
     type: string
     format: date-time

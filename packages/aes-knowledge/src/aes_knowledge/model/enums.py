@@ -46,7 +46,7 @@ class RunStatus(str, Enum):
 
 
 class EvidenceNodeType(str, Enum):
-    # Frozen node vocabulary (EVIDENCE-MODEL.md) + ADR-0003 extensions.
+    # Frozen node vocabulary (EVIDENCE-MODEL.md) + ADR-0003/ADR-0004 extensions.
     SOURCE_SNAPSHOT = "SourceSnapshot"
     SOURCE_FILE = "SourceFile"
     SOURCE_BLOCK = "SourceBlock"
@@ -67,10 +67,14 @@ class EvidenceNodeType(str, Enum):
     REVIEW_DECISION = "ReviewDecision"
     EXPERIMENT_DECLARATION = "ExperimentDeclaration"
     EXTERNAL_REFERENCE = "ExternalReference"
+    EXPERIMENT_VERSION = "ExperimentVersion"      # ADR-0004
+    EXPERIMENT_RESULT = "ExperimentResult"        # ADR-0004
+    ENVIRONMENT = "Environment"                   # ADR-0004
+    EXPERIMENT_GATE = "ExperimentGate"            # ADR-0004
 
 
 class EvidenceEdgeType(str, Enum):
-    # Frozen edge vocabulary (EVIDENCE-MODEL.md) + ADR-0003 extensions.
+    # Frozen edge vocabulary (EVIDENCE-MODEL.md) + ADR-0003/ADR-0004 extensions.
     CONTAINS = "CONTAINS"
     DERIVED_FROM = "DERIVED_FROM"
     SUPPORTS = "SUPPORTS"
@@ -91,6 +95,16 @@ class EvidenceEdgeType(str, Enum):
     DECLARES_EXPERIMENT = "DECLARES_EXPERIMENT"
     REFERENCES_EXTERNAL = "REFERENCES_EXTERNAL"
     REVIEWED_AS = "REVIEWED_AS"
+    DECLARED_BY = "DECLARED_BY"                   # ADR-0004
+    REGISTERED_FROM = "REGISTERED_FROM"           # ADR-0004
+    VERSION_OF = "VERSION_OF"                     # ADR-0004
+    EXECUTED_AS = "EXECUTED_AS"                   # ADR-0004
+    PRODUCED = "PRODUCED"                         # ADR-0004
+    MEASURED_BY = "MEASURED_BY"                   # ADR-0004
+    EVALUATED_BY = "EVALUATED_BY"                 # ADR-0004
+    PASSED_GATE = "PASSED_GATE"                   # ADR-0004
+    FAILED_GATE = "FAILED_GATE"                   # ADR-0004
+    RUN_IN = "RUN_IN"                             # ADR-0004
 
 
 class ReviewDecisionType(str, Enum):

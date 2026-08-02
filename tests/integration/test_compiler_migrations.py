@@ -28,7 +28,7 @@ def test_upgrade_creates_s3_tables(tmp_path: Path) -> None:
     for table in S3_TABLES:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("source_snapshots"), "S2 tables must remain"
-    assert current_revision(url) == "0004"
+    assert current_revision(url) == "0005"
 
 
 def test_downgrade_to_0002_keeps_s2_and_drops_s3(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S3_TABLES + ["source_definitions", "storage_metadata"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0004"
+    assert current_revision(url) == "0005"
 
 
 def test_upgrade_backs_up_existing_database_before_s3_migration(tmp_path: Path) -> None:
@@ -63,4 +63,4 @@ def test_upgrade_backs_up_existing_database_before_s3_migration(tmp_path: Path) 
     records = manager.list_records()
     assert records, "S3 migration must back up the pre-migration database"
     assert manager.verify(records[-1]) is True
-    assert current_revision(url) == "0004"
+    assert current_revision(url) == "0005"

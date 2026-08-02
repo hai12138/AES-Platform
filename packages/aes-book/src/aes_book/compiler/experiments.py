@@ -21,6 +21,9 @@ from aes_book.compiler.model import (
 
 EXPERIMENT_ID_RE = re.compile(r"\b\d+-\d+\b")
 EXPERIMENT_HEADING_RE = re.compile(r"^实验\s*\d+-\d+", re.IGNORECASE)
+# Unanchored variant: an experiment heading nested under chapter headings
+# ("第 4 章 / 4.1 / 实验 4-1") must still mark its section as experiment scope.
+EXPERIMENT_PATH_RE = re.compile(r"实验\s*\d+-\d+", re.IGNORECASE)
 STEP_MARKER_RE = re.compile(r"^(\d+[.、)]\s*|步骤\s*\d*|step\s*\d*)", re.IGNORECASE)
 METRIC_RE = re.compile(r"指标|评估指标|metrics|准确率|召回率|通过率|正确率", re.IGNORECASE)
 ENVIRONMENT_RE = re.compile(r"环境|依赖|requirements|安装|python\s*3|uv sync|pip install", re.IGNORECASE)
@@ -49,7 +52,7 @@ def annotate_experiment_structures(
             else block.normalized_content
         )
         heading = " ".join(block.heading_path)
-        under_experiment = bool(EXPERIMENT_HEADING_RE.search(heading))
+        under_experiment = bool(EXPERIMENT_PATH_RE.search(heading))
 
         for match in EXPERIMENT_ID_RE.finditer(text):
             if block.block_type is BlockType.HEADING or block.block_type is BlockType.PARAGRAPH:

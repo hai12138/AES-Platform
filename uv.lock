@@ -8,6 +8,7 @@ members = [
     "aes-cli",
     "aes-core",
     "aes-dev",
+    "aes-experiments",
     "aes-knowledge",
     "aes-lab",
     "aes-storage",
@@ -88,6 +89,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "aes-experiments"
+version = "0.1.0"
+source = { editable = "packages/aes-experiments" }
+dependencies = [
+    { name = "aes-book" },
+    { name = "aes-core" },
+    { name = "aes-storage" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-book", editable = "packages/aes-book" },
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
+]
+
+[[package]]
 name = "aes-knowledge"
 version = "0.1.0"
 source = { editable = "packages/aes-knowledge" }
@@ -113,6 +131,7 @@ dependencies = [
     { name = "aes-cli" },
     { name = "aes-core" },
     { name = "aes-dev" },
+    { name = "aes-experiments" },
     { name = "aes-knowledge" },
     { name = "aes-storage" },
 ]
@@ -123,6 +142,7 @@ requires-dist = [
     { name = "aes-cli", editable = "packages/aes-cli" },
     { name = "aes-core", editable = "packages/aes-core" },
     { name = "aes-dev", editable = "packages/aes-dev" },
+    { name = "aes-experiments", editable = "packages/aes-experiments" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
     { name = "aes-storage", editable = "packages/aes-storage" },
 ]

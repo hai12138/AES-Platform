@@ -23,3 +23,35 @@ edges:
   - {from: SourceBlock, edge: REFERENCES_EXTERNAL, to: ExternalReference}
   - {from: ReviewDecision, edge: REVIEWED_AS, to: KnowledgeAtom}
   - {from: ExperimentDeclaration, edge: CONTAINS, to: SourceBlock}
+# ADR-0004: S5 experiment domain (registered, versioned, executed, measured).
+  - {from: Experiment, edge: DECLARED_BY, to: ExperimentDeclaration}
+  - {from: ExperimentVersion, edge: REGISTERED_FROM, to: ExperimentDeclaration}
+  - {from: ExperimentVersion, edge: VERSION_OF, to: Experiment}
+  - {from: ExperimentRun, edge: EXECUTED_AS, to: Experiment}
+  - {from: ExperimentRun, edge: PRODUCED, to: EvidenceArtifact}
+  - {from: ExperimentResult, edge: MEASURED_BY, to: EvidenceArtifact}
+  - {from: ExperimentResult, edge: EVALUATED_BY, to: ReviewDecision}
+  - {from: ExperimentResult, edge: PASSED_GATE, to: ExperimentGate}
+  - {from: ExperimentResult, edge: FAILED_GATE, to: ExperimentGate}
+  - {from: ExperimentRun, edge: RUN_IN, to: Environment}
+  - {from: Experiment, edge: CONTAINS, to: ExperimentVersion}
+  - {from: Experiment, edge: CONTAINS, to: ExperimentRun}
+  - {from: ExperimentRun, edge: CONTAINS, to: ExperimentResult}
+  - {from: ExperimentVersion, edge: CONTAINS, to: ExperimentGate}
+  - {from: ExperimentRun, edge: SUPPORTS, to: KnowledgeAtom}
+  - {from: ExperimentRun, edge: SUPPORTS, to: ExperimentDeclaration}
+  - {from: Experiment, edge: SUPPORTS, to: KnowledgeAtom}
+  - {from: ExperimentRun, edge: CONTRADICTS, to: KnowledgeAtom}
+  - {from: ExperimentResult, edge: SUPPORTS, to: KnowledgeAtom}
+  - {from: ExperimentResult, edge: CONTRADICTS, to: KnowledgeAtom}
+  - {from: ExperimentResult, edge: CONTRADICTS, to: ExperimentDeclaration}
+  - {from: ExperimentRun, edge: VERIFIES, to: ExperimentDeclaration}
+  - {from: ExperimentRun, edge: VERIFIES, to: KnowledgeAtom}
+  - {from: ExperimentRun, edge: PARTIALLY_VERIFIES, to: ExperimentDeclaration}
+  - {from: ExperimentRun, edge: PARTIALLY_VERIFIES, to: KnowledgeAtom}
+  - {from: ExperimentRun, edge: INVALIDATES, to: ExperimentDeclaration}
+  - {from: ExperimentRun, edge: INVALIDATES, to: KnowledgeAtom}
+  - {from: ExperimentVersion, edge: SUPERSEDES, to: ExperimentVersion}
+  - {from: ExperimentResult, edge: SUPERSEDES, to: ExperimentResult}
+  - {from: ReviewDecision, edge: REVIEWED_AS, to: Experiment}
+  - {from: ReviewDecision, edge: REVIEWED_AS, to: ExperimentResult}

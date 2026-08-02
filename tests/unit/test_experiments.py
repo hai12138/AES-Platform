@@ -54,3 +54,15 @@ def test_upgraded_block_types() -> None:
     types = {block.block_type.value for block in result.blocks}
     assert "EXPERIMENT_DECLARATION" in types
     assert "EXPERIMENT_STEP" in types
+
+
+def test_nested_chapter_experiment_scope() -> None:
+    """Experiments nested under chapter headings are still experiment scope."""
+    result = _annotations(
+        "# 第 4 章\n\n## 4.1 记忆实验\n\n### 实验 4-1\n\n"
+        "环境：Python 3.12。\n\n验收门禁：恢复率不低于 0.8。\n",
+        file_class=FileClass.BOOK_CHAPTER,
+    )
+    types = {annotation.annotation_type for annotation in result.annotations}
+    assert AnnotationType.ENVIRONMENT in types
+    assert AnnotationType.ACCEPTANCE_GATE in types

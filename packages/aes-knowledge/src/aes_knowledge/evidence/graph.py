@@ -60,6 +60,87 @@ ALLOWED_COMBOS: dict[tuple[EvidenceNodeType, EvidenceEdgeType], set[EvidenceNode
     (EvidenceNodeType.EXPERIMENT_DECLARATION, EvidenceEdgeType.CONTAINS): {
         EvidenceNodeType.SOURCE_BLOCK
     },
+    # ---- ADR-0004: S5 experiment domain ----
+    (EvidenceNodeType.EXPERIMENT, EvidenceEdgeType.DECLARED_BY): {
+        EvidenceNodeType.EXPERIMENT_DECLARATION
+    },
+    (EvidenceNodeType.EXPERIMENT_VERSION, EvidenceEdgeType.REGISTERED_FROM): {
+        EvidenceNodeType.EXPERIMENT_DECLARATION
+    },
+    (EvidenceNodeType.EXPERIMENT_VERSION, EvidenceEdgeType.VERSION_OF): {
+        EvidenceNodeType.EXPERIMENT
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.EXECUTED_AS): {
+        EvidenceNodeType.EXPERIMENT
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.PRODUCED): {
+        EvidenceNodeType.EVIDENCE_ARTIFACT
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.MEASURED_BY): {
+        EvidenceNodeType.EVIDENCE_ARTIFACT
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.EVALUATED_BY): {
+        EvidenceNodeType.REVIEW_DECISION
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.PASSED_GATE): {
+        EvidenceNodeType.EXPERIMENT_GATE
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.FAILED_GATE): {
+        EvidenceNodeType.EXPERIMENT_GATE
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.RUN_IN): {
+        EvidenceNodeType.ENVIRONMENT
+    },
+    (EvidenceNodeType.EXPERIMENT, EvidenceEdgeType.CONTAINS): {
+        EvidenceNodeType.EXPERIMENT_VERSION,
+        EvidenceNodeType.EXPERIMENT_RUN,
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.CONTAINS): {
+        EvidenceNodeType.EXPERIMENT_RESULT
+    },
+    (EvidenceNodeType.EXPERIMENT_VERSION, EvidenceEdgeType.CONTAINS): {
+        EvidenceNodeType.EXPERIMENT_GATE
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.SUPPORTS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+        EvidenceNodeType.EXPERIMENT_DECLARATION,
+    },
+    (EvidenceNodeType.EXPERIMENT, EvidenceEdgeType.SUPPORTS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.CONTRADICTS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.SUPPORTS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.CONTRADICTS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+        EvidenceNodeType.EXPERIMENT_DECLARATION,
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.VERIFIES): {
+        EvidenceNodeType.EXPERIMENT_DECLARATION,
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.PARTIALLY_VERIFIES): {
+        EvidenceNodeType.EXPERIMENT_DECLARATION,
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+    },
+    (EvidenceNodeType.EXPERIMENT_RUN, EvidenceEdgeType.INVALIDATES): {
+        EvidenceNodeType.EXPERIMENT_DECLARATION,
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+    },
+    (EvidenceNodeType.EXPERIMENT_VERSION, EvidenceEdgeType.SUPERSEDES): {
+        EvidenceNodeType.EXPERIMENT_VERSION
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.SUPERSEDES): {
+        EvidenceNodeType.EXPERIMENT_RESULT
+    },
+    (EvidenceNodeType.REVIEW_DECISION, EvidenceEdgeType.REVIEWED_AS): {
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+        EvidenceNodeType.EXPERIMENT,
+        EvidenceNodeType.EXPERIMENT_RESULT,
+    },
 }
 
 CYCLE_EDGE_TYPES = {

@@ -44,6 +44,15 @@ ExperimentDeclaration
 ExternalReference
 ```
 
+ADR-0004 追加（S5 起，共 24 类）：
+
+```text
+ExperimentVersion
+ExperimentResult
+Environment
+ExperimentGate
+```
+
 实现：SQLite 节点表（node_id, node_type, ref_id, payload_hash, created_at）与边表
 （source_node, target_node, edge_type, evidence_ref, created_at）。不强制引入 Neo4j。
 
@@ -77,6 +86,21 @@ REFERENCES_EXTERNAL
 REVIEWED_AS
 ```
 
+ADR-0004 追加（S5 起，共 30 类）：
+
+```text
+DECLARED_BY
+REGISTERED_FROM
+VERSION_OF
+EXECUTED_AS
+PRODUCED
+MEASURED_BY
+EVALUATED_BY
+PASSED_GATE
+FAILED_GATE
+RUN_IN
+```
+
 允许的（from_type, edge_type, to_type）组合由
 `registry/architecture/evidence-edges.yaml` 与代码双重约束；
 用户需求中的 SUPPORTED_BY 语义由冻结 SUPPORTS 承担（方向：支持方 → 被支持方）。
@@ -95,6 +119,22 @@ REVIEWED_AS
 | VIOLATES | ProjectFinding VIOLATES StandardRule |
 | REMEDIATED_BY | ProjectFinding REMEDIATED_BY MigrationAction |
 | SUPERSEDES | StandardRule 新版本 SUPERSEDES 旧版本 |
+
+ADR-0004 实验域组合（S5 起）：
+
+| 边 | 示例 |
+| --- | --- |
+| DECLARED_BY | Experiment DECLARED_BY ExperimentDeclaration |
+| REGISTERED_FROM | ExperimentVersion REGISTERED_FROM ExperimentDeclaration |
+| VERSION_OF | ExperimentVersion VERSION_OF Experiment |
+| EXECUTED_AS | ExperimentRun EXECUTED_AS Experiment |
+| PRODUCED | ExperimentRun PRODUCED EvidenceArtifact |
+| MEASURED_BY | ExperimentResult MEASURED_BY EvidenceArtifact |
+| EVALUATED_BY | ExperimentResult EVALUATED_BY ReviewDecision |
+| PASSED_GATE / FAILED_GATE | ExperimentResult PASSED_GATE/FAILED_GATE ExperimentGate |
+| RUN_IN | ExperimentRun RUN_IN Environment |
+| VERIFIES / PARTIALLY_VERIFIES / INVALIDATES | ExperimentRun 对 ExperimentDeclaration/KnowledgeAtom 的验证结论 |
+| SUPPORTS / CONTRADICTS | Experiment/ExperimentRun/ExperimentResult 支持或否定知识原子/实验声明 |
 
 ## 4. 完整追溯链
 

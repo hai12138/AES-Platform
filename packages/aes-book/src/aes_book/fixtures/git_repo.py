@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -32,17 +34,23 @@ class GitFixtureBuilder:
     def __init__(self, root: Path, branch: str = "main") -> None:
         self.root = root
         self.branch = branch
+        self.git = shutil.which("git") or "git"
         root.mkdir(parents=True, exist_ok=True)
         self._run(["init", "-b", branch, root])
         self._run(["config", "user.name", "AES Fixture"])
         self._run(["config", "user.email", "fixture@aes-lab.dev"])
         self._run(["config", "commit.gpgsign", "false"])
         self._run(["config", "tag.gpgsign", "false"])
+        self._run(["config", "core.excludesFile", str(root / ".git" / "info" / "exclude")])
 
     def _run(self, args: list[str]) -> str:
+        env = dict(os.environ)
+        env["GIT_CONFIG_NOSYSTEM"] = "1"
+        env["GIT_CONFIG_GLOBAL"] = str(self.root / ".git" / "aes-global-config")
         proc = subprocess.run(
-            ["git"] + args,
+            [self.git] + args,
             cwd=self.root,
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",

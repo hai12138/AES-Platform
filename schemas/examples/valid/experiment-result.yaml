@@ -1,7 +1,9 @@
 result_id: res-0001
 experiment_id: EXP-aab-0001
 run_id: run-0001
-status: PASSED
+# ADR-0004 v1.1: INCONCLUSIVE is a valid result classification
+# (missing core metric => never PASSED).
+status: INCONCLUSIVE
 started_at: "2026-08-01T01:00:00Z"
 finished_at: "2026-08-01T01:05:00Z"
 environment:
@@ -25,4 +27,4 @@ evidence_artifacts:
 runner_version: 0.1.0
 log_ref: experiments/artifacts/run-0001/run.log
 exit_code: 0
-summary: 全部验收门禁通过。
+summary: 缺少核心指标 recovery_rate，结果不可判定。

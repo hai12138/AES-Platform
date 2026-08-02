@@ -161,6 +161,8 @@ def validate_architecture(root: Path) -> list[str]:
                 "StandardRule", "Profile", "ValidatorCheck", "Workflow", "Skill",
                 "ProjectFinding", "MigrationAction", "CompileRun", "AtomizationRun",
                 "ReviewDecision", "ExperimentDeclaration", "ExternalReference",
+                # ADR-0004 (S5)
+                "ExperimentVersion", "ExperimentResult", "Environment", "ExperimentGate",
             }
             known_edges = {
                 "CONTAINS", "DERIVED_FROM", "SUPPORTS", "CONTRADICTS", "VERIFIES",
@@ -168,6 +170,10 @@ def validate_architecture(root: Path) -> list[str]:
                 "APPLIES_TO", "VIOLATES", "REMEDIATED_BY", "SUPERSEDES",
                 "COMPILED_FROM", "REFINES", "DUPLICATES", "RELATED_TO",
                 "DECLARES_EXPERIMENT", "REFERENCES_EXTERNAL", "REVIEWED_AS",
+                # ADR-0004 (S5)
+                "DECLARED_BY", "REGISTERED_FROM", "VERSION_OF", "EXECUTED_AS",
+                "PRODUCED", "MEASURED_BY", "EVALUATED_BY", "PASSED_GATE",
+                "FAILED_GATE", "RUN_IN",
             }
             for combo in edges:
                 if combo.get("from") not in known_nodes:

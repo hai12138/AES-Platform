@@ -3,7 +3,15 @@ name = "aes-lab"
 version = "0.1.0"
 description = "AES Lab - Agent Engineering Standard Laboratory (monorepo root)"
 requires-python = ">=3.12"
-dependencies = ["aes-dev", "aes-core", "aes-storage", "aes-book", "aes-knowledge", "aes-cli"]
+dependencies = [
+    "aes-dev",
+    "aes-core",
+    "aes-storage",
+    "aes-book",
+    "aes-knowledge",
+    "aes-experiments",
+    "aes-cli",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -19,6 +27,7 @@ members = [
     "packages/aes-storage",
     "packages/aes-book",
     "packages/aes-knowledge",
+    "packages/aes-experiments",
     "packages/aes-cli",
 ]
 
@@ -28,6 +37,7 @@ aes-core = { workspace = true }
 aes-storage = { workspace = true }
 aes-book = { workspace = true }
 aes-knowledge = { workspace = true }
+aes-experiments = { workspace = true }
 aes-cli = { workspace = true }
 
 [tool.pytest.ini_options]
