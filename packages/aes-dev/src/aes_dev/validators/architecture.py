@@ -141,6 +141,39 @@ def validate_architecture(root: Path) -> list[str]:
                 errors.append(f"pipelines.yaml: unknown pipeline module {module!r}")
         expected_chain = ["aes-book", "aes-knowledge", "aes-evidence", "aes-standards",
                           "aes-workflows", "aes-skills", "aes-validator", "aes-migration"]
-        if seen != expected_chain:
-            errors.append(f"pipelines.yaml: chain mismatch, got {seen}, expected {expected_chain}")
+    if seen != expected_chain:
+        errors.append(f"pipelines.yaml: chain mismatch, got {seen}, expected {expected_chain}")
+
+    evidence_edges_path = root / "registry" / "architecture" / "evidence-edges.yaml"
+    if evidence_edges_path.exists():
+        try:
+            evidence = _load_yaml(root, "registry/architecture/evidence-edges.yaml")
+        except (OSError, yaml.YAMLError, ValueError) as exc:
+            errors.append(f"evidence-edges.yaml: {exc}")
+            return errors
+        edges = evidence.get("edges")
+        if not isinstance(edges, list) or not edges:
+            errors.append("evidence-edges.yaml: 'edges' must be a non-empty list")
+        else:
+            known_nodes = {
+                "SourceSnapshot", "SourceFile", "SourceBlock", "KnowledgeAtom",
+                "Experiment", "ExperimentRun", "EvidenceArtifact", "RuleCandidate",
+                "StandardRule", "Profile", "ValidatorCheck", "Workflow", "Skill",
+                "ProjectFinding", "MigrationAction", "CompileRun", "AtomizationRun",
+                "ReviewDecision", "ExperimentDeclaration", "ExternalReference",
+            }
+            known_edges = {
+                "CONTAINS", "DERIVED_FROM", "SUPPORTS", "CONTRADICTS", "VERIFIES",
+                "PARTIALLY_VERIFIES", "INVALIDATES", "IMPLEMENTS", "USED_BY",
+                "APPLIES_TO", "VIOLATES", "REMEDIATED_BY", "SUPERSEDES",
+                "COMPILED_FROM", "REFINES", "DUPLICATES", "RELATED_TO",
+                "DECLARES_EXPERIMENT", "REFERENCES_EXTERNAL", "REVIEWED_AS",
+            }
+            for combo in edges:
+                if combo.get("from") not in known_nodes:
+                    errors.append(f"evidence-edges.yaml: unknown from node {combo.get('from')!r}")
+                if combo.get("edge") not in known_edges:
+                    errors.append(f"evidence-edges.yaml: unknown edge {combo.get('edge')!r}")
+                if combo.get("to") not in known_nodes:
+                    errors.append(f"evidence-edges.yaml: unknown to node {combo.get('to')!r}")
     return errors

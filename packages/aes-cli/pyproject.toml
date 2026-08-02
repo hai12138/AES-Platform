@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "aes-core",
     "aes-book",
+    "aes-knowledge",
     "aes-storage",
     "typer>=0.12",
 ]

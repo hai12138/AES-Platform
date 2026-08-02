@@ -16,12 +16,19 @@ from aes_book.storage.repository import SourceRepository
 from aes_core.config.model import default_aes_home
 from aes_core.config.runtime import RuntimeConfig
 from aes_core.errors import AesError
+from aes_knowledge.atomizer import KnowledgeAtomizer
+from aes_knowledge.evidence import EvidenceGraph, TraceService
+from aes_knowledge.storage.repository import KnowledgeRepository
 from aes_storage.engine import StorageHandle, create_engine, is_initialized, open_storage
 from aes_storage.migrate import upgrade_to_head
 
 app = typer.Typer(name="aes", help="AES Lab - Agent Engineering Standard Laboratory")
 book_app = typer.Typer(help="Book Compiler: deterministic snapshot -> Source Block pipeline")
 app.add_typer(book_app, name="book")
+knowledge_app = typer.Typer(help="Knowledge Atomizer and Evidence Graph")
+app.add_typer(knowledge_app, name="knowledge")
+evidence_app = typer.Typer(help="Evidence Graph queries")
+app.add_typer(evidence_app, name="evidence")
 
 
 def _runtime() -> RuntimeConfig:
@@ -57,6 +64,22 @@ def _components():
         verifier=mirror_manager.verify_snapshot,
     )
     return config, handle, repository, compiler
+
+
+def _knowledge_components():
+    config = _runtime()
+    handle = _open_storage(config)
+    repository = SourceRepository(handle)
+    compiler_repository = CompilerRepository(handle)
+    knowledge_repository = KnowledgeRepository(handle)
+    atomizer = KnowledgeAtomizer(
+        compiler_repository,
+        knowledge_repository,
+        repository,
+    )
+    trace = TraceService(knowledge_repository, compiler_repository)
+    graph = EvidenceGraph(knowledge_repository)
+    return handle, atomizer, trace, graph, knowledge_repository, compiler_repository
 
 
 def _resolve_snapshot(repository: SourceRepository, value: str):
@@ -225,6 +248,208 @@ def book_status(
         status = compiler.status(snapshot)
         value = status.value if status else None
         _emit({"snapshot": snapshot, "status": value}, as_json)
+
+
+# ---------------------------------------------------------------- knowledge
+@knowledge_app.command("build")
+def knowledge_build(
+    compile_run: str = typer.Argument(...),
+    incremental: bool = typer.Option(True, "--incremental/--full-rebuild"),
+    full_rebuild: bool = typer.Option(False, "--full-rebuild"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Atomize a compile run into Knowledge Atoms."""
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        result = atomizer.atomize(compile_run, incremental=incremental, full_rebuild=full_rebuild)
+        _emit(result.to_dict(), as_json)
+
+
+@knowledge_app.command("status")
+def knowledge_status(
+    compile_run: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        status = atomizer.status(compile_run)
+        _emit({"compile_run": compile_run, "status": status.value if status else None}, as_json)
+
+
+@knowledge_app.command("inspect")
+def knowledge_inspect(
+    knowledge_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        atom = atomizer.inspect(knowledge_id)
+        if atom is None:
+            typer.echo(f"unknown knowledge atom {knowledge_id}", err=True)
+            raise typer.Exit(4)
+        _emit(
+            {
+                "knowledge_id": atom.knowledge_id,
+                "type": atom.atom_type.value,
+                "title": atom.title,
+                "statement": atom.statement,
+                "review_status": atom.review_status.value,
+                "confidence": atom.confidence,
+                "generation_method": atom.generation_method.value,
+                "source_blocks": [s.source_block_id for s in atom.source_blocks],
+            },
+            as_json,
+        )
+
+
+@knowledge_app.command("list")
+def knowledge_list(
+    status: str = typer.Option(None, "--status"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        atoms = atomizer.list(status=status)
+        data = [
+            {
+                "knowledge_id": atom.knowledge_id,
+                "type": atom.atom_type.value,
+                "title": atom.title,
+                "review_status": atom.review_status.value,
+            }
+            for atom in atoms
+        ]
+        _emit(data, as_json)
+
+
+@knowledge_app.command("review")
+def knowledge_review(
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        queue = atomizer.review_queue()
+        _emit(queue, as_json)
+
+
+@knowledge_app.command("accept")
+def knowledge_accept(
+    knowledge_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason", help="required review reason"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        plan = {"action": "ACCEPT", "knowledge_id": knowledge_id, "reason": reason}
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        atom = atomizer.accept(knowledge_id, reason)
+        _emit({"plan": plan, "applied": True, "status": atom.review_status.value}, as_json)
+
+
+@knowledge_app.command("reject")
+def knowledge_reject(
+    knowledge_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason", help="required review reason"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, atomizer, _trace, _graph, _kr, _cr = _knowledge_components()
+        plan = {"action": "REJECT", "knowledge_id": knowledge_id, "reason": reason}
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        atom = atomizer.reject(knowledge_id, reason)
+        _emit({"plan": plan, "applied": True, "status": atom.review_status.value}, as_json)
+
+
+@knowledge_app.command("trace")
+def knowledge_trace(
+    knowledge_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _atomizer, trace, _graph, _kr, _cr = _knowledge_components()
+        _emit(trace.trace(knowledge_id), as_json)
+
+
+# ---------------------------------------------------------------- evidence
+@evidence_app.command("node")
+def evidence_node(
+    node_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _atomizer, _trace, graph, _kr, _cr = _knowledge_components()
+        node = graph.repository.get_node(node_id)
+        if node is None:
+            typer.echo(f"unknown node {node_id}", err=True)
+            raise typer.Exit(4)
+        _emit(
+            {
+                "node_id": node.node_id,
+                "node_type": node.node_type.value,
+                "ref_id": node.ref_id,
+                "label": node.label,
+            },
+            as_json,
+        )
+
+
+@evidence_app.command("neighbors")
+def evidence_neighbors(
+    node_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _atomizer, _trace, graph, _kr, _cr = _knowledge_components()
+        _emit(graph.repository.neighbors(node_id), as_json)
+
+
+@evidence_app.command("path")
+def evidence_path(
+    from_id: str = typer.Argument(...),
+    to_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _atomizer, trace, graph, _kr, _cr = _knowledge_components()
+        path = _shortest_path(graph, from_id, to_id)
+        _emit({"from": from_id, "to": to_id, "path": path}, as_json)
+
+
+@evidence_app.command("validate")
+def evidence_validate(
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _atomizer, _trace, graph, _kr, _cr = _knowledge_components()
+        issues = graph.validate()
+        _emit({"valid": not issues, "issues": issues}, as_json)
+
+
+def _shortest_path(graph: EvidenceGraph, start: str, target: str) -> list[str]:
+    from collections import deque
+
+    adjacency: dict[str, list[str]] = {}
+    for edge in graph.repository.edges():
+        adjacency.setdefault(edge["from_node_id"], []).append(edge["to_node_id"])
+        adjacency.setdefault(edge["to_node_id"], []).append(edge["from_node_id"])
+    queue: deque[list[str]] = deque([[start]])
+    seen = {start}
+    while queue:
+        path = queue.popleft()
+        current = path[-1]
+        if current == target:
+            return path
+        for neighbor in adjacency.get(current, []):
+            if neighbor not in seen:
+                seen.add(neighbor)
+                queue.append(path + [neighbor])
+    return []
 
 
 if __name__ == "__main__":

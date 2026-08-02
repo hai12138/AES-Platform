@@ -204,6 +204,19 @@ class CompilerRepository:
             )
             return _run_from_model(row) if row else None
 
+    def latest_run_before_snapshot(self, source_id: str, snapshot_id: str) -> CompileRun | None:
+        with self.handle.session() as session:
+            row = session.scalar(
+                select(CompileRunModel)
+                .where(
+                    CompileRunModel.source_id == source_id,
+                    CompileRunModel.snapshot_id != snapshot_id,
+                    CompileRunModel.status.in_(["COMPILED", "PARTIAL", "REVIEW_REQUIRED"]),
+                )
+                .order_by(CompileRunModel.completed_at.desc())
+            )
+            return _run_from_model(row) if row else None
+
     # ---- documents & blocks ----
     def get_documents(self, run_id: str) -> list[SourceDocument]:
         with self.handle.session() as session:

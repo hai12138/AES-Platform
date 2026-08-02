@@ -87,3 +87,26 @@ uv run aes-dev validate-traceability-model
 * CLI 默认使用 `AES_HOME`（或 `~/.aes`）下的 `db/aes.sqlite3` 与 `sources/`；
   测试通过设置 `$env:AES_HOME` 指向临时目录隔离；
 * 编译只读取 S2 不可变快照，不访问网络、不执行仓库代码。
+
+## 7. S4：Knowledge Atomizer 与 Evidence Graph
+
+* S4 引入 `aes-knowledge` 包（依赖 aes-core/aes-storage/aes-book），无新增外部依赖；
+* 模型辅助提取使用 S1 `ExtractionModelProvider` 接口；测试使用 Fake/Deterministic Provider，
+  不依赖真实云端模型与网络；
+* 版本常量：`aes_knowledge.EXTRACTOR_VERSION` / `CONTEXT_VERSION` / `PROMPT_VERSION`；
+* CLI（冻结命令不更名）：
+
+  ```powershell
+  uv run aes knowledge build <compile-run> [--incremental | --full-rebuild] [--json]
+  uv run aes knowledge status <compile-run> [--json]
+  uv run aes knowledge inspect <knowledge-id> [--json]
+  uv run aes knowledge list [--status ...] [--json]
+  uv run aes knowledge review [--json]
+  uv run aes knowledge accept <knowledge-id> --reason <r> [--dry-run] [--json]
+  uv run aes knowledge reject <knowledge-id> --reason <r> [--dry-run] [--json]
+  uv run aes knowledge trace <knowledge-id> [--json]
+  uv run aes evidence node/neighbors/path/validate [--json]
+  ```
+
+* 审核状态变更命令必须提供 `--reason`，支持 `--dry-run`，不静默批量接受模型结果；
+* 知识原子 ID 格式：`KA-<snapshot-slug>-<content-hash-12>`（确定性，不依赖 DB 自增）。

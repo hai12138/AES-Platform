@@ -1,0 +1,25 @@
+# Allowed (from_node_type, edge_type, to_node_type) combinations.
+# Validated by aes-dev validate-architecture and the EvidenceGraph runtime.
+# Frozen node/edge vocabularies: EVIDENCE-MODEL.md; ADR-0003 adds extensions.
+edges:
+  - {from: SourceSnapshot, edge: CONTAINS, to: SourceFile}
+  - {from: SourceFile, edge: CONTAINS, to: SourceBlock}
+  - {from: CompileRun, edge: COMPILED_FROM, to: SourceSnapshot}
+  - {from: CompileRun, edge: CONTAINS, to: SourceBlock}
+  - {from: SourceBlock, edge: DERIVED_FROM, to: SourceFile}
+  - {from: SourceBlock, edge: CONTAINS, to: SourceBlock}
+  - {from: KnowledgeAtom, edge: DERIVED_FROM, to: SourceBlock}
+  - {from: KnowledgeAtom, edge: DERIVED_FROM, to: CompileRun}
+  - {from: AtomizationRun, edge: COMPILED_FROM, to: CompileRun}
+  - {from: AtomizationRun, edge: CONTAINS, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: SUPPORTS, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: CONTRADICTS, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: REFINES, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: DUPLICATES, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: RELATED_TO, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: SUPERSEDES, to: KnowledgeAtom}
+  - {from: KnowledgeAtom, edge: DECLARES_EXPERIMENT, to: ExperimentDeclaration}
+  - {from: KnowledgeAtom, edge: REFERENCES_EXTERNAL, to: ExternalReference}
+  - {from: SourceBlock, edge: REFERENCES_EXTERNAL, to: ExternalReference}
+  - {from: ReviewDecision, edge: REVIEWED_AS, to: KnowledgeAtom}
+  - {from: ExperimentDeclaration, edge: CONTAINS, to: SourceBlock}

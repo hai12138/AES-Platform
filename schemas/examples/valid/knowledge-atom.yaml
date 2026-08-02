@@ -16,5 +16,14 @@ model_provider: null
 model_version: null
 prompt_version: null
 review_status: ACCEPTED
+review_reason: null
+supersedes: null
+source_compile_run: "00000000000000000000000000000000"
+extractor_id: concept-definition
+extractor_version: 0.1.0
+model_name: null
+prompt_id: null
 confidence: 0.9
 content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+created_at: "2026-08-02T00:00:00+00:00"
+updated_at: "2026-08-02T00:00:00+00:00"
