@@ -11,6 +11,7 @@ dependencies = [
     "aes-standards",
     "aes-inspector",
     "aes-validator",
+    "aes-evaluation",
     "aes-storage",
     "typer>=0.12",
 ]

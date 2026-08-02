@@ -48,6 +48,24 @@ from aes_validator.reports import (
     render_terminal,
 )
 from aes_validator.storage.repository import ValidatorRepository
+from aes_evaluation.dataset import load_dataset
+from aes_evaluation.reports import (
+    render_assurance,
+    render_evaluation_html,
+    render_evaluation_json,
+    render_evaluation_markdown,
+    render_evaluation_terminal,
+)
+from aes_evaluation.runtime.adapters import (
+    CommandRuntimeAdapter,
+    FixtureRuntimeAdapter,
+    HttpRuntimeAdapter,
+    RuntimeAdapterRegistry,
+)
+from aes_evaluation.runtime.sandbox import SandboxPolicy
+from aes_evaluation.service import EvaluationService
+from aes_evaluation.storage.repository import EvaluationRepository
+from aes_evaluation.model.enums import ExecutionMode
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -78,6 +96,12 @@ retrieval_dataset_app = typer.Typer(help="Retrieval evaluation datasets")
 retrieval_app.add_typer(retrieval_dataset_app, name="dataset")
 project_app = typer.Typer(help="Project Inspector and Static Validator")
 app.add_typer(project_app, name="project")
+evaluate_app = typer.Typer(help="Runtime Evaluation (S9)")
+app.add_typer(evaluate_app, name="evaluate")
+evaluate_dataset_app = typer.Typer(help="Evaluation datasets")
+evaluate_app.add_typer(evaluate_dataset_app, name="dataset")
+semantic_review_app = typer.Typer(help="Semantic Review (S9)")
+app.add_typer(semantic_review_app, name="semantic-review")
 
 
 def _runtime() -> RuntimeConfig:
@@ -244,6 +268,34 @@ def _audit_components():
         inspector_repository=inspector_repository,
     )
     return handle, service, validator_repository, standards_repository
+
+
+def _evaluation_components():
+    handle = _open_storage(config := _runtime())
+    repository = EvaluationRepository(handle)
+    adapters = RuntimeAdapterRegistry()
+    adapters.register(FixtureRuntimeAdapter())
+    adapters.register(
+        CommandRuntimeAdapter(
+            lambda: [__import__("sys").executable, "agent.py"]
+        )
+    )
+    adapters.register(HttpRuntimeAdapter())
+    service = EvaluationService(repository, adapter_registry=adapters)
+    return handle, service, repository
+
+
+def _resolve_evaluation_dataset(repository, value: str):
+    from pathlib import Path as _Path
+
+    path = _Path(value)
+    if path.exists():
+        return load_dataset(path)
+    dataset = repository.get_dataset(value)
+    if dataset is None:
+        typer.echo(f"unknown dataset {value}", err=True)
+        raise typer.Exit(3)
+    return dataset
 
 
 def _search_terminal(data: dict) -> str:
@@ -1830,6 +1882,347 @@ def _render_report(audit: dict, report_format: str) -> str:
     if report_format == "sarif":
         return render_sarif(audit)
     return render_terminal(audit)
+
+
+@evaluate_dataset_app.command("list")
+def evaluate_dataset_list(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        _emit({"datasets": repository.list_datasets()}, as_json)
+
+
+@evaluate_dataset_app.command("inspect")
+def evaluate_dataset_inspect(
+    dataset_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        dataset = repository.get_dataset(dataset_id)
+        if dataset is None:
+            typer.echo(f"unknown dataset {dataset_id}", err=True)
+            raise typer.Exit(3)
+        _emit(
+            {
+                "dataset_id": dataset.dataset_id,
+                "version": dataset.version,
+                "title": dataset.title,
+                "standard_snapshot": dataset.standard_snapshot,
+                "cases": [
+                    {
+                        "case_id": case.case_id,
+                        "category": case.category.value,
+                        "title": case.title,
+                    }
+                    for case in dataset.cases
+                ],
+            },
+            as_json,
+        )
+
+
+@evaluate_dataset_app.command("validate")
+def evaluate_dataset_validate(
+    dataset_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        dataset = repository.get_dataset(dataset_id)
+        if dataset is None:
+            typer.echo(f"unknown dataset {dataset_id}", err=True)
+            raise typer.Exit(3)
+        _emit(
+            {
+                "dataset_id": dataset.dataset_id,
+                "valid": True,
+                "case_count": len(dataset.cases),
+                "content_hash": dataset.content_hash,
+            },
+            as_json,
+        )
+
+
+@evaluate_app.command("plan")
+def evaluate_plan(
+    project_path: str = typer.Argument(...),
+    dataset: str = typer.Option(..., "--dataset", help="YAML path or dataset id"),
+    adapter: str = typer.Option("fixture", "--adapter", help="fixture|command|http"),
+    project_id: str = typer.Option("", "--project-id"),
+    mode: str = typer.Option("SUBPROCESS_RESTRICTED", "--mode"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Build an execution plan and request a scoped approval."""
+    with _errors():
+        _handle, service, repository = _evaluation_components()
+        evaluation_dataset = _resolve_evaluation_dataset(repository, dataset)
+        policy = SandboxPolicy(execution_mode=ExecutionMode(mode.upper()))
+        plan = service.plan(
+            project_path=project_path,
+            project_id=project_id or Path(project_path).resolve().name,
+            dataset=evaluation_dataset,
+            adapter_id=adapter,
+            policy=policy,
+        )
+        if dry_run:
+            plan["dry_run"] = True
+        _emit(plan, as_json)
+
+
+@evaluate_app.command("approve")
+def evaluate_approve(
+    approval_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _evaluation_components()
+        _emit(service.approve(approval_id, reason=reason), as_json)
+
+
+@evaluate_app.command("run")
+def evaluate_run(
+    project_path: str = typer.Argument(...),
+    dataset: str = typer.Option(..., "--dataset", help="YAML path or dataset id"),
+    approval: str = typer.Option(..., "--approval", help="approval id"),
+    adapter: str = typer.Option("fixture", "--adapter"),
+    project_id: str = typer.Option("", "--project-id"),
+    semantic: bool = typer.Option(False, "--semantic", help="enable semantic review"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run a runtime evaluation (requires a valid scoped approval)."""
+    with _errors():
+        _handle, service, repository = _evaluation_components()
+        evaluation_dataset = _resolve_evaluation_dataset(repository, dataset)
+        if semantic:
+            from aes_evaluation.semantic import DeterministicSemanticReviewer
+
+            service.semantic_reviewer = DeterministicSemanticReviewer()
+        run = service.run(
+            project_path=project_path,
+            project_id=project_id or Path(project_path).resolve().name,
+            dataset=evaluation_dataset,
+            approval_id=approval,
+            adapter_id=adapter,
+            enable_semantic_review=semantic,
+        )
+        _emit(run, as_json)
+
+
+@evaluate_app.command("cancel")
+def evaluate_cancel(
+    evaluation_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _evaluation_components()
+        _emit(service.cancel(evaluation_run_id), as_json)
+
+
+@evaluate_app.command("status")
+def evaluate_status(
+    evaluation_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        run = repository.get_run(evaluation_run_id)
+        if run is None:
+            typer.echo(f"unknown evaluation run {evaluation_run_id}", err=True)
+            raise typer.Exit(3)
+        _emit(
+            {
+                "evaluation_run_id": run["evaluation_run_id"],
+                "status": run["status"],
+                "case_counts": run["case_counts"],
+                "deterministic_score": run["deterministic_score"],
+            },
+            as_json,
+        )
+
+
+@evaluate_app.command("inspect")
+def evaluate_inspect(
+    evaluation_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        run = repository.get_run(evaluation_run_id)
+        if run is None:
+            typer.echo(f"unknown evaluation run {evaluation_run_id}", err=True)
+            raise typer.Exit(3)
+        _emit(run, as_json)
+
+
+@evaluate_app.command("cases")
+def evaluate_cases(
+    evaluation_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        cases = repository.list_case_runs(evaluation_run_id)
+        _emit(
+            {
+                "evaluation_run_id": evaluation_run_id,
+                "cases": cases,
+            },
+            as_json,
+        )
+
+
+@evaluate_app.command("trace")
+def evaluate_trace(
+    case_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        from sqlalchemy import select
+
+        from aes_evaluation.storage.models import EvaluationTraceEventModel
+
+        _handle, _service, repository = _evaluation_components()
+        with repository.handle.session() as session:
+            rows = session.scalars(
+                select(EvaluationTraceEventModel)
+                .where(EvaluationTraceEventModel.case_run_id == case_run_id)
+                .order_by(EvaluationTraceEventModel.sequence)
+            ).all()
+        _emit(
+            {
+                "case_run_id": case_run_id,
+                "trace_events": [
+                    {
+                        "sequence": row.sequence,
+                        "event_type": row.event_type,
+                        "actor": row.actor,
+                        "operation": row.operation,
+                        "input_summary": row.input_summary,
+                        "output_summary": row.output_summary,
+                        "duration_ms": row.duration_ms,
+                        "status": row.status,
+                    }
+                    for row in rows
+                ],
+            },
+            as_json,
+        )
+
+
+@evaluate_app.command("report")
+def evaluate_report(
+    evaluation_run_id: str = typer.Argument(...),
+    format: str = typer.Option("terminal", "--format", help="terminal|json|markdown|html"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _evaluation_components()
+        run = repository.get_run(evaluation_run_id)
+        if run is None:
+            typer.echo(f"unknown evaluation run {evaluation_run_id}", err=True)
+            raise typer.Exit(3)
+        content = _render_evaluation(run, format)
+        repository.save_report(evaluation_run_id, format, content)
+        typer.echo(content)
+
+
+@evaluate_app.command("compare")
+def evaluate_compare(
+    old_run_id: str = typer.Argument(...),
+    new_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, repository = _evaluation_components()
+        old_run = repository.get_run(old_run_id)
+        new_run = repository.get_run(new_run_id)
+        if old_run is None or new_run is None:
+            typer.echo("unknown evaluation run id", err=True)
+            raise typer.Exit(3)
+        comparison = service.compare(old_run, new_run)
+        repository.save_comparison(old_run_id, new_run_id, comparison)
+        _emit(comparison, as_json)
+
+
+@semantic_review_app.command("run")
+def semantic_review_run(
+    evaluation_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        from aes_evaluation.semantic import DeterministicSemanticReviewer
+
+        _handle, service, repository = _evaluation_components()
+        reviews = service.semantic_review_run(
+            evaluation_run_id, reviewer=DeterministicSemanticReviewer()
+        )
+        _emit({"evaluation_run_id": evaluation_run_id, "reviews": reviews}, as_json)
+
+
+@semantic_review_app.command("inspect")
+def semantic_review_inspect(
+    review_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        from sqlalchemy import select
+
+        from aes_evaluation.storage.models import SemanticReviewModel
+
+        _handle, _service, repository = _evaluation_components()
+        with repository.handle.session() as session:
+            row = session.scalar(
+                select(SemanticReviewModel).where(
+                    SemanticReviewModel.review_id == review_id
+                )
+            )
+        if row is None:
+            typer.echo(f"unknown review {review_id}", err=True)
+            raise typer.Exit(3)
+        _emit(
+            {
+                "review_id": row.review_id,
+                "case_run_id": row.case_run_id,
+                "reviewer_provider": row.reviewer_provider,
+                "rubric_version": row.rubric_version,
+                "score": row.score,
+                "status": row.status,
+                "concerns": json.loads(row.concerns),
+            },
+            as_json,
+        )
+
+
+@app.command("assurance")
+def assurance_report(
+    audit_id: str = typer.Argument(...),
+    evaluation_run_id: str = typer.Argument(...),
+    format: str = typer.Option("terminal", "--format", help="terminal|json|markdown|html"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Combined static + runtime assurance report."""
+    with _errors():
+        _handle, _service, evaluation_repository = _evaluation_components()
+        _audit_handle, _audit_service, validator_repository, _standards = _audit_components()
+        audit = validator_repository.get_audit(audit_id)
+        evaluation = evaluation_repository.get_run(evaluation_run_id)
+        content = render_assurance(audit, evaluation, format=format)
+        if as_json or format == "json":
+            typer.echo(content)
+        else:
+            typer.echo(content)
+
+
+def _render_evaluation(run: dict, report_format: str) -> str:
+    if report_format == "json":
+        return render_evaluation_json(run)
+    if report_format == "markdown":
+        return render_evaluation_markdown(run)
+    if report_format == "html":
+        return render_evaluation_html(run)
+    return render_evaluation_terminal(run)
 
 
 if __name__ == "__main__":

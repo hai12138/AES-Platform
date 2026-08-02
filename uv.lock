@@ -8,6 +8,7 @@ members = [
     "aes-cli",
     "aes-core",
     "aes-dev",
+    "aes-evaluation",
     "aes-experiments",
     "aes-inspector",
     "aes-knowledge",
@@ -43,6 +44,7 @@ source = { editable = "packages/aes-cli" }
 dependencies = [
     { name = "aes-book" },
     { name = "aes-core" },
+    { name = "aes-evaluation" },
     { name = "aes-experiments" },
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
@@ -56,6 +58,7 @@ dependencies = [
 requires-dist = [
     { name = "aes-book", editable = "packages/aes-book" },
     { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-evaluation", editable = "packages/aes-evaluation" },
     { name = "aes-experiments", editable = "packages/aes-experiments" },
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
@@ -97,6 +100,25 @@ requires-dist = [
     { name = "pytest", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "typer", specifier = ">=0.12" },
+]
+
+[[package]]
+name = "aes-evaluation"
+version = "0.1.0"
+source = { editable = "packages/aes-evaluation" }
+dependencies = [
+    { name = "aes-core" },
+    { name = "aes-experiments" },
+    { name = "aes-standards" },
+    { name = "aes-storage" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-experiments", editable = "packages/aes-experiments" },
+    { name = "aes-standards", editable = "packages/aes-standards" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
 ]
 
 [[package]]
@@ -161,6 +183,7 @@ dependencies = [
     { name = "aes-cli" },
     { name = "aes-core" },
     { name = "aes-dev" },
+    { name = "aes-evaluation" },
     { name = "aes-experiments" },
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
@@ -175,6 +198,7 @@ requires-dist = [
     { name = "aes-cli", editable = "packages/aes-cli" },
     { name = "aes-core", editable = "packages/aes-core" },
     { name = "aes-dev", editable = "packages/aes-dev" },
+    { name = "aes-evaluation", editable = "packages/aes-evaluation" },
     { name = "aes-experiments", editable = "packages/aes-experiments" },
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },

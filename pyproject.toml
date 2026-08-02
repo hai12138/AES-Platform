@@ -13,6 +13,7 @@ dependencies = [
     "aes-standards",
     "aes-inspector",
     "aes-validator",
+    "aes-evaluation",
     "aes-cli",
 ]
 
@@ -34,6 +35,7 @@ members = [
     "packages/aes-standards",
     "packages/aes-inspector",
     "packages/aes-validator",
+    "packages/aes-evaluation",
     "packages/aes-cli",
 ]
 
@@ -47,6 +49,7 @@ aes-experiments = { workspace = true }
 aes-standards = { workspace = true }
 aes-inspector = { workspace = true }
 aes-validator = { workspace = true }
+aes-evaluation = { workspace = true }
 aes-cli = { workspace = true }
 
 [tool.pytest.ini_options]
