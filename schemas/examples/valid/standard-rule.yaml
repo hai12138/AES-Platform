@@ -22,3 +22,22 @@ supersedes: []
 parameters: {}
 exemptions_allowed: false
 content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+category: security-credentials
+scope: agent-projects
+excludes: []
+preconditions: []
+requirement: 禁止在指令、配置或代码中硬编码 API 凭据。
+risk: 凭据泄露导致未授权访问。
+verification:
+  verification_type: STATIC
+  inputs: [instructions, config, code]
+  pass_condition: 未发现疑似凭据模式
+  fail_condition: 发现硬编码凭据
+dependencies: []
+conflicts: []
+exceptions: []
+evidence_refs: [EXP-aab-0001]
+candidate_refs: [CAND-0001]
+introduced_in: AES 1.0.0
+maintainer: aes
+reviewed_at: "2026-08-01T00:00:00Z"

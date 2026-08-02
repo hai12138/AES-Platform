@@ -10,12 +10,30 @@ EVIDENCE_NODES = [
     "SourceSnapshot", "SourceFile", "SourceBlock", "KnowledgeAtom", "Experiment",
     "ExperimentRun", "EvidenceArtifact", "RuleCandidate", "StandardRule", "Profile",
     "ValidatorCheck", "Workflow", "Skill", "ProjectFinding", "MigrationAction",
+    # ADR-0003 (S4)
+    "CompileRun", "AtomizationRun", "ReviewDecision", "ExperimentDeclaration",
+    "ExternalReference",
+    # ADR-0004 (S5)
+    "ExperimentVersion", "ExperimentResult", "Environment", "ExperimentGate",
+    # ADR-0005 (S6)
+    "StandardRuleVersion", "StandardRelease", "StandardSnapshot", "Exception",
+    "GovernanceReview",
 ]
 
 EVIDENCE_EDGES = [
     "CONTAINS", "DERIVED_FROM", "SUPPORTS", "CONTRADICTS", "VERIFIES",
     "PARTIALLY_VERIFIES", "INVALIDATES", "IMPLEMENTS", "USED_BY", "APPLIES_TO",
     "VIOLATES", "REMEDIATED_BY", "SUPERSEDES",
+    # ADR-0003 (S4)
+    "COMPILED_FROM", "REFINES", "DUPLICATES", "RELATED_TO",
+    "DECLARES_EXPERIMENT", "REFERENCES_EXTERNAL", "REVIEWED_AS",
+    # ADR-0004 (S5)
+    "DECLARED_BY", "REGISTERED_FROM", "VERSION_OF", "EXECUTED_AS",
+    "PRODUCED", "MEASURED_BY", "EVALUATED_BY", "PASSED_GATE", "FAILED_GATE",
+    "RUN_IN",
+    # ADR-0005 (S6)
+    "PROPOSES", "PROMOTED_TO", "INCLUDED_IN", "REQUIRES", "CONFLICTS_WITH",
+    "EXEMPTED_BY", "RELEASED_IN",
 ]
 
 CHAIN_TOKENS = [

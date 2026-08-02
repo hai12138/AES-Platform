@@ -44,6 +44,7 @@ EXPERIMENT_EDGE_COMBOS: dict[tuple[str, str], set[str]] = {
     ("ExperimentResult", "FAILED_GATE"): {"ExperimentGate"},
     ("ExperimentRun", "RUN_IN"): {"Environment"},
     ("Experiment", "CONTAINS"): {"ExperimentVersion", "ExperimentRun"},
+    ("ExperimentDeclaration", "CONTAINS"): {"SourceBlock"},
     ("ExperimentRun", "CONTAINS"): {"ExperimentResult"},
     ("ExperimentVersion", "CONTAINS"): {"ExperimentGate"},
     ("ExperimentRun", "SUPPORTS"): {"KnowledgeAtom", "ExperimentDeclaration"},

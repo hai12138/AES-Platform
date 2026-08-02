@@ -53,6 +53,16 @@ Environment
 ExperimentGate
 ```
 
+ADR-0005 追加（S6 起，共 29 类）：
+
+```text
+StandardRuleVersion
+StandardRelease
+StandardSnapshot
+Exception
+GovernanceReview
+```
+
 实现：SQLite 节点表（node_id, node_type, ref_id, payload_hash, created_at）与边表
 （source_node, target_node, edge_type, evidence_ref, created_at）。不强制引入 Neo4j。
 
@@ -101,6 +111,18 @@ FAILED_GATE
 RUN_IN
 ```
 
+ADR-0005 追加（S6 起，共 37 类）：
+
+```text
+PROPOSES
+PROMOTED_TO
+INCLUDED_IN
+REQUIRES
+CONFLICTS_WITH
+EXEMPTED_BY
+RELEASED_IN
+```
+
 允许的（from_type, edge_type, to_type）组合由
 `registry/architecture/evidence-edges.yaml` 与代码双重约束；
 用户需求中的 SUPPORTED_BY 语义由冻结 SUPPORTS 承担（方向：支持方 → 被支持方）。
@@ -135,6 +157,23 @@ ADR-0004 实验域组合（S5 起）：
 | RUN_IN | ExperimentRun RUN_IN Environment |
 | VERIFIES / PARTIALLY_VERIFIES / INVALIDATES | ExperimentRun 对 ExperimentDeclaration/KnowledgeAtom 的验证结论 |
 | SUPPORTS / CONTRADICTS | Experiment/ExperimentRun/ExperimentResult 支持或否定知识原子/实验声明 |
+
+ADR-0005 规范域组合（S6 起）：
+
+| 边 | 示例 |
+| --- | --- |
+| PROPOSES | KnowledgeAtom/ExperimentResult PROPOSES RuleCandidate |
+| PROMOTED_TO | RuleCandidate PROMOTED_TO StandardRule |
+| DERIVED_FROM | RuleCandidate DERIVED_FROM KnowledgeAtom/ExperimentResult/ExperimentRun；StandardRule DERIVED_FROM RuleCandidate |
+| VERSION_OF | StandardRuleVersion VERSION_OF StandardRule |
+| APPLIES_TO | StandardRule APPLIES_TO Profile |
+| INCLUDED_IN | StandardRule/Profile INCLUDED_IN StandardSnapshot |
+| REQUIRES / CONFLICTS_WITH | StandardRule 之间的依赖/冲突 |
+| EXEMPTED_BY | StandardRule EXEMPTED_BY Exception |
+| RELEASED_IN | StandardRule RELEASED_IN StandardRelease |
+| SUPERSEDES / CONTRADICTS | StandardRule/RuleCandidate/StandardRuleVersion 之间 |
+| REVIEWED_AS | GovernanceReview REVIEWED_AS RuleCandidate/StandardRule |
+| CONTAINS | StandardRelease CONTAINS StandardRuleVersion/Profile/StandardSnapshot；StandardSnapshot CONTAINS StandardRule/Profile |
 
 ## 4. 完整追溯链
 

@@ -1,0 +1,11 @@
+# 豁免示例（文档用途；实际豁免通过 `aes exception request` 创建并入库）。
+exception_id: EXC-example
+rule_id: AES-500-001
+rule_version: 1.0.0
+scope: legacy-tool-integration
+project_id: legacy-project
+reason: 遗留工具不支持超时参数，需通过包装层补偿。
+risk_acceptance: 已接受包装层超时与看门狗补偿控制，残留风险为外部连接悬挂。
+status: REQUESTED
+expires_at: "2026-11-01T00:00:00Z"
+compensating_controls: [包装层统一超时, 看门狗进程]

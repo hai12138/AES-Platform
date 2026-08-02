@@ -1,6 +1,6 @@
 candidate_id: CAND-bad
-title: 缺少知识来源
+title: candidate_id 不符合 CAND-<数字> 冻结 pattern
 proposed_level: SHOULD
-rationale: 该示例没有 source_knowledge，无法追溯。
+rationale: 该示例的 candidate_id 不是数字后缀，违反冻结 pattern。
 evidence_level: E2
 review_status: REVIEW_REQUIRED

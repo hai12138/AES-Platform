@@ -1,0 +1,40 @@
+rule_id: AES-600-002
+rule_version: 1.0.0
+version: 1.0.0
+title: 模型生成内容不得直接成为稳定规范
+description: 模型生成的知识或建议不得未经审核直接成为稳定规范。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: security-governance
+domain: AES-600
+scope: governance
+applies_to: all
+requirement: 稳定规范的晋升必须基于结构化证据与人工审核，模型内容不得自动进入。
+rationale: 模型生成内容可能包含幻觉与偏见。
+risk: 规范质量下降与错误传播。
+remediation: 模型输出仅生成候选，晋升必须走审核流程。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [governance-records]
+  expected_evidence: review-decision-per-rule
+  pass_condition: 全部稳定规则存在人工审核记录
+  fail_condition: 存在无审核记录的稳定规则
+  review_condition: 审核记录不完整
+  false_positive_risks: []
+  false_negative_risks: []
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-model-governance]
+  experiments: [EXP-aab-4-1]
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: AES 治理核心原则；S6 编译器与审核流程实现验证。
+  evidence_gaps: [尚未多项目验证]
+  review_status: ACCEPTED
+parameters: {}
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

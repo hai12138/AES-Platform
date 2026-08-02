@@ -1,0 +1,40 @@
+rule_id: AES-400-001
+rule_version: 1.0.0
+version: 1.0.0
+title: 正式知识必须保留来源追溯
+description: 知识库中的正式知识必须可追溯到原始来源。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: memory-knowledge
+domain: AES-400
+scope: knowledge-systems
+applies_to: rag-agent, knowledge-agent
+requirement: 每个正式知识条目必须记录来源引用（文档、代码或实验结果）。
+rationale: 无来源的知识无法审计与更新。
+risk: 知识幻觉与错误传播。
+remediation: 知识入库时强制来源字段并校验引用。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [knowledge-store]
+  expected_evidence: source-reference-per-entry
+  pass_condition: 全部正式知识条目含来源
+  fail_condition: 存在无来源条目
+  review_condition: 来源字段格式不统一
+  false_positive_risks: []
+  false_negative_risks: []
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-traceability]
+  experiments: [EXP-aab-4-1]
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: 可追溯性为 AES Lab 核心原则；S4 原子化与 S5 实验均以来源绑定验证。
+  evidence_gaps: [尚未多项目验证]
+  review_status: ACCEPTED
+parameters: {}
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

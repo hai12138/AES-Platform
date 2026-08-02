@@ -1,0 +1,47 @@
+rule_id: AES-500-001
+rule_version: 1.0.0
+version: 1.0.0
+title: 外部工具必须定义超时
+description: 调用外部工具必须显式定义超时，避免阻塞与悬挂。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: tool-mcp
+domain: AES-500
+scope: tool-integration
+applies_to: tool-agent, all
+requirement: 每个外部工具调用必须声明超时，且默认值必须为正数。
+rationale: 无超时的工具调用可能无限阻塞 Agent。
+risk: Agent 悬挂、资源占用与用户等待。
+remediation: 为工具调用包装统一超时并处理超时异常。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [tool-definitions, mcp-config]
+  expected_evidence: timeout-field-per-tool
+  pass_condition: 全部外部工具声明正数超时
+  fail_condition: 存在无超时的外部工具
+  review_condition: 超时由运行时配置注入
+  false_positive_risks: []
+  false_negative_risks: [动态工具注册]
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-tool-timeout]
+  experiments: [EXP-aab-4-1]
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: 书籍工具章节原则；S5 超时实验验证悬挂场景。
+  evidence_gaps: [尚未多项目验证]
+  review_status: ACCEPTED
+parameters:
+  timeout_seconds:
+    type: integer
+    minimum: 1
+    default: 30
+    unit: seconds
+    source: rule
+    description: 默认工具超时
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

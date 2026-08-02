@@ -1,0 +1,18 @@
+profile_id: multimodal-agent
+version: 1.0.0
+name: Multimodal Agent
+title: 多模态 Agent 项目
+description: 面向多模态输入输出场景的规则组合。
+status: EXPERIMENTAL
+base_profiles: [base-agent]
+enabled_rule_scopes: [AES-1400]
+rules: []
+excludes: []
+rule_parameters: {}
+protected_rule_scope: [AES-600-001]
+required_capabilities: [vision, audio]
+recommended_skills: []
+required_evaluations: []
+conflict_resolutions: []
+templates: []
+introduced_in: AES 1.0.0

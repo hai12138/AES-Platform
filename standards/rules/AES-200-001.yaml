@@ -1,0 +1,46 @@
+rule_id: AES-200-001
+rule_version: 1.0.0
+version: 1.0.0
+title: Agent 循环必须存在终止条件
+description: Agent 主循环必须定义明确的终止条件，防止无限执行。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: agent-architecture
+domain: AES-200
+scope: agent-projects
+applies_to: all
+requirement: 每个 Agent 循环必须声明终止条件（最大步数、目标达成或显式中断）。
+rationale: 无终止条件的循环会导致资源耗尽与失控行为。
+risk: 无限循环导致成本失控或系统故障。
+remediation: 为循环增加最大步数、超时与目标检查。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [agent-loop-source]
+  expected_evidence: file+line evidence
+  pass_condition: 循环定义包含终止条件
+  fail_condition: 循环无终止条件
+  review_condition: 循环结构无法静态判定
+  false_positive_risks: []
+  false_negative_risks: [动态生成的循环]
+evidence_level: E2
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-agent-loop]
+  experiments: []
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: 书籍第 2 章 Agent 架构原则提炼。
+  evidence_gaps: [缺少本地复现实验]
+  review_status: ACCEPTED
+parameters:
+  max_iterations:
+    type: integer
+    minimum: 1
+    default: 100
+    unit: steps
+    source: rule
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

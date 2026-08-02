@@ -10,3 +10,32 @@ source_experiments: [EXP-aab-0001]
 evidence_level: E2
 review_status: REVIEW_REQUIRED
 content_hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+version: 1
+summary: 显式声明工具输入输出模式的候选规范。
+description: 为工具定义补充输入输出 JSON Schema 以降低误用与幻觉。
+proposed_status: EXPERIMENTAL
+category: tool-mcp
+preconditions: [工具定义文件存在]
+requirements: [显式声明输入输出模式]
+prohibited_behaviors: [无模式地自由调用工具]
+risk_if_violated: 工具误用与幻觉风险升高。
+verification_spec:
+  verification_type: STATIC
+  inputs: [tool-definitions]
+  pass_condition: 每个工具定义包含输入输出 Schema
+  fail_condition: 存在缺少 Schema 的工具定义
+exceptions: []
+parameters: {}
+dependencies: []
+conflicts: []
+source_rules: []
+evidence_assessment:
+  method: structured
+  details: 多来源支持 + 上游实验设计
+generation_method: DETERMINISTIC
+compiler_id: standards-compiler
+compiler_version: 0.1.0
+confidence: 0.8
+review_reason: 待人工复核
+created_at: "2026-08-01T00:00:00Z"
+updated_at: "2026-08-01T00:00:00Z"

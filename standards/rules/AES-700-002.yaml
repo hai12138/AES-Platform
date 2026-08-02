@@ -1,0 +1,40 @@
+rule_id: AES-700-002
+rule_version: 1.0.0
+version: 1.0.0
+title: 项目必须定义可执行验收基线
+description: Agent 项目必须定义可执行、可重复的验收基线。
+level: SHOULD
+verification_type: RUNTIME
+status: STABLE
+category: evaluation
+domain: AES-700
+scope: agent-projects
+applies_to: all
+requirement: 项目必须提供一条命令即可运行的验收基线及其门禁。
+rationale: 无可执行基线则无法评估回归与改进。
+risk: 变更无法验证。
+remediation: 定义验收命令、门禁与基线报告。
+verification:
+  verification_type: RUNTIME
+  validator_capability: aes-evaluation
+  inputs: [project-acceptance]
+  expected_evidence: acceptance-run
+  pass_condition: 验收命令成功且门禁通过
+  fail_condition: 验收命令失败或门禁未通过
+  review_condition: 验收依赖外部服务
+  false_positive_risks: [环境差异]
+  false_negative_risks: []
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-acceptance-baseline]
+  experiments: [EXP-aab-4-1]
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: 书籍评估章节原则；S5 验收门禁实现验证。
+  evidence_gaps: [尚未多项目验证]
+  review_status: ACCEPTED
+parameters: {}
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

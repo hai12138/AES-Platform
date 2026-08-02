@@ -55,3 +55,30 @@ edges:
   - {from: ExperimentResult, edge: SUPERSEDES, to: ExperimentResult}
   - {from: ReviewDecision, edge: REVIEWED_AS, to: Experiment}
   - {from: ReviewDecision, edge: REVIEWED_AS, to: ExperimentResult}
+# ADR-0005: S6 standards governance domain.
+  - {from: KnowledgeAtom, edge: PROPOSES, to: RuleCandidate}
+  - {from: ExperimentResult, edge: PROPOSES, to: RuleCandidate}
+  - {from: RuleCandidate, edge: DERIVED_FROM, to: KnowledgeAtom}
+  - {from: RuleCandidate, edge: DERIVED_FROM, to: ExperimentResult}
+  - {from: RuleCandidate, edge: DERIVED_FROM, to: ExperimentRun}
+  - {from: StandardRule, edge: DERIVED_FROM, to: RuleCandidate}
+  - {from: RuleCandidate, edge: PROMOTED_TO, to: StandardRule}
+  - {from: StandardRuleVersion, edge: VERSION_OF, to: StandardRule}
+  - {from: StandardRule, edge: APPLIES_TO, to: Profile}
+  - {from: StandardRule, edge: INCLUDED_IN, to: StandardSnapshot}
+  - {from: Profile, edge: INCLUDED_IN, to: StandardSnapshot}
+  - {from: StandardRule, edge: REQUIRES, to: StandardRule}
+  - {from: StandardRule, edge: CONFLICTS_WITH, to: StandardRule}
+  - {from: StandardRule, edge: EXEMPTED_BY, to: Exception}
+  - {from: StandardRule, edge: RELEASED_IN, to: StandardRelease}
+  - {from: StandardRule, edge: SUPERSEDES, to: StandardRule}
+  - {from: RuleCandidate, edge: SUPERSEDES, to: RuleCandidate}
+  - {from: StandardRuleVersion, edge: SUPERSEDES, to: StandardRuleVersion}
+  - {from: StandardRule, edge: CONTRADICTS, to: StandardRule}
+  - {from: GovernanceReview, edge: REVIEWED_AS, to: RuleCandidate}
+  - {from: GovernanceReview, edge: REVIEWED_AS, to: StandardRule}
+  - {from: StandardRelease, edge: CONTAINS, to: StandardRuleVersion}
+  - {from: StandardRelease, edge: CONTAINS, to: Profile}
+  - {from: StandardRelease, edge: CONTAINS, to: StandardSnapshot}
+  - {from: StandardSnapshot, edge: CONTAINS, to: StandardRule}
+  - {from: StandardSnapshot, edge: CONTAINS, to: Profile}

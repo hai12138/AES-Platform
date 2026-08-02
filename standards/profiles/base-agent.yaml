@@ -1,0 +1,18 @@
+profile_id: base-agent
+version: 1.0.0
+name: Base Agent
+title: 基础 Agent 项目
+description: 所有 Agent 项目的基础规则、评估与能力组合。
+status: STABLE
+base_profiles: []
+enabled_rule_scopes: [AES-100, AES-200, AES-400, AES-600, AES-700, AES-800]
+rules: []
+excludes: []
+rule_parameters: {}
+protected_rule_scope: [AES-600-001]
+required_capabilities: [cli, logging]
+recommended_skills: []
+required_evaluations: []
+conflict_resolutions: []
+templates: []
+introduced_in: AES 1.0.0

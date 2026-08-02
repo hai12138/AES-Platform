@@ -1,0 +1,20 @@
+profile_id: tool-agent
+version: 1.0.0
+name: Tool Agent
+title: 工具型 Agent 项目
+description: 面向工具调用与 MCP 场景的规则组合。
+status: STABLE
+base_profiles: [base-agent]
+enabled_rule_scopes: [AES-500, AES-600]
+rules: [AES-500-001]
+excludes: []
+rule_parameters:
+  AES-500-001:
+    timeout_seconds: 30
+protected_rule_scope: [AES-600-001]
+required_capabilities: [tool-calling, mcp]
+recommended_skills: [aes-review-tools-mcp]
+required_evaluations: [ds-tool-calling]
+conflict_resolutions: []
+templates: []
+introduced_in: AES 1.0.0

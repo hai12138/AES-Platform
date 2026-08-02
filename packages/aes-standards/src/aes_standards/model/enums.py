@@ -1,0 +1,118 @@
+"""Machine-stable enums for the standards domain (S6)."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+
+class EvidenceLevel(str, Enum):
+    E0 = "E0"
+    E1 = "E1"
+    E2 = "E2"
+    E3 = "E3"
+    E4 = "E4"
+
+
+class RuleLevel(str, Enum):
+    MUST = "MUST"
+    MUST_NOT = "MUST_NOT"
+    SHOULD = "SHOULD"
+    SHOULD_NOT = "SHOULD_NOT"
+    MAY = "MAY"
+
+
+class RuleStatus(str, Enum):
+    DRAFT = "DRAFT"
+    PROPOSED = "PROPOSED"
+    EXPERIMENTAL = "EXPERIMENTAL"
+    STABLE = "STABLE"
+    DEPRECATED = "DEPRECATED"
+    REMOVED = "REMOVED"
+
+
+class VerificationType(str, Enum):
+    STATIC = "STATIC"
+    RUNTIME = "RUNTIME"
+    SEMANTIC = "SEMANTIC"
+    MANUAL = "MANUAL"
+    COMPOSITE = "COMPOSITE"
+    NOT_AUTOMATABLE = "NOT_AUTOMATABLE"
+
+
+class DependencyType(str, Enum):
+    REQUIRES = "REQUIRES"
+    RECOMMENDS = "RECOMMENDS"
+    MUTUALLY_REQUIRES = "MUTUALLY_REQUIRES"
+    SUPERSEDES = "SUPERSEDES"
+    REFINES = "REFINES"
+    CONFLICTS_WITH = "CONFLICTS_WITH"
+    EXCLUDES = "EXCLUDES"
+
+
+class ConflictType(str, Enum):
+    DIRECT_CONTRADICTION = "DIRECT_CONTRADICTION"
+    OVERLAPPING_SCOPE = "OVERLAPPING_SCOPE"
+    INCOMPATIBLE_PARAMETERS = "INCOMPATIBLE_PARAMETERS"
+    PROFILE_CONFLICT = "PROFILE_CONFLICT"
+    VERSION_CONFLICT = "VERSION_CONFLICT"
+    EVIDENCE_CONFLICT = "EVIDENCE_CONFLICT"
+    IMPLEMENTATION_CONFLICT = "IMPLEMENTATION_CONFLICT"
+
+
+class CandidateReviewStatus(str, Enum):
+    GENERATED = "GENERATED"
+    REVIEW_REQUIRED = "REVIEW_REQUIRED"
+    ACCEPTED = "ACCEPTED"
+    REJECTED = "REJECTED"
+    SUPERSEDED = "SUPERSEDED"
+
+
+class ReviewDecision(str, Enum):
+    ACCEPT = "ACCEPT"
+    REJECT = "REJECT"
+    SUPERSEDE = "SUPERSEDE"
+    DEPRECATE = "DEPRECATE"
+    REMOVE = "REMOVE"
+    PROMOTE = "PROMOTE"
+    REVIEW_REQUIRED = "REVIEW_REQUIRED"
+
+
+class ExceptionStatus(str, Enum):
+    REQUESTED = "REQUESTED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+    REVOKED = "REVOKED"
+    SUPERSEDED = "SUPERSEDED"
+
+
+class GenerationMethod(str, Enum):
+    DETERMINISTIC = "DETERMINISTIC"
+    MODEL_ASSISTED = "MODEL_ASSISTED"
+    MANUAL = "MANUAL"
+
+
+class ReleaseStatus(str, Enum):
+    DRAFT = "DRAFT"
+    RELEASED = "RELEASED"
+    SUPERSEDED = "SUPERSEDED"
+
+
+class ChangeKind(str, Enum):
+    ADDED = "ADDED"
+    MODIFIED_NON_BREAKING = "MODIFIED_NON_BREAKING"
+    MODIFIED_BREAKING = "MODIFIED_BREAKING"
+    DEPRECATED = "DEPRECATED"
+    REMOVED = "REMOVED"
+    REPLACED = "REPLACED"
+    SPLIT = "SPLIT"
+    MERGED = "MERGED"
+    LEVEL_CHANGED = "LEVEL_CHANGED"
+    SCOPE_CHANGED = "SCOPE_CHANGED"
+    PARAMETER_CHANGED = "PARAMETER_CHANGED"
+
+
+class ConflictResolutionStatus(str, Enum):
+    OPEN = "OPEN"
+    REVIEW_REQUIRED = "REVIEW_REQUIRED"
+    RESOLVED = "RESOLVED"

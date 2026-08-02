@@ -1,0 +1,18 @@
+profile_id: high-risk-agent
+version: 1.0.0
+name: High-Risk Agent
+title: 高风险 Agent 项目
+description: 高风险场景（生产写操作、外部系统访问）的严格规则组合。
+status: EXPERIMENTAL
+base_profiles: [base-agent, tool-agent]
+enabled_rule_scopes: [AES-500, AES-600, AES-900, AES-1000]
+rules: [AES-600-001]
+excludes: []
+rule_parameters: {}
+protected_rule_scope: [AES-600-001]
+required_capabilities: [approval-gate, audit-log]
+recommended_skills: [aes-review-security]
+required_evaluations: [ds-security]
+conflict_resolutions: []
+templates: []
+introduced_in: AES 1.0.0

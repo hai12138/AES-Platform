@@ -22,6 +22,9 @@ from aes_knowledge.storage.repository import KnowledgeRepository
 from aes_experiments.evidence import ExperimentEvidence
 from aes_experiments.service import ExperimentService
 from aes_experiments.storage.repository import ExperimentRepository
+from aes_standards.evidence import StandardsEvidence
+from aes_standards.service import StandardsService
+from aes_standards.storage.repository import StandardsRepository
 from aes_storage.engine import StorageHandle, create_engine, is_initialized, open_storage
 from aes_storage.migrate import upgrade_to_head
 
@@ -34,6 +37,12 @@ evidence_app = typer.Typer(help="Evidence Graph queries")
 app.add_typer(evidence_app, name="evidence")
 experiment_app = typer.Typer(help="Experiment Registry and Harness")
 app.add_typer(experiment_app, name="experiment")
+standard_app = typer.Typer(help="Standards Compiler and Governance")
+app.add_typer(standard_app, name="standard")
+profile_app = typer.Typer(help="Profile composition")
+app.add_typer(profile_app, name="profile")
+exception_app = typer.Typer(help="Rule exceptions")
+app.add_typer(exception_app, name="exception")
 
 
 def _runtime() -> RuntimeConfig:
@@ -107,6 +116,18 @@ def _experiment_components():
         evidence=evidence,
         experiments_root=experiments_root,
         sources_root=_sources_root(config),
+    )
+    return handle, service
+
+
+def _standards_components():
+    config = _runtime()
+    handle = _open_storage(config)
+    standards_repository = StandardsRepository(handle)
+    evidence = StandardsEvidence(handle)
+    service = StandardsService(
+        repository=standards_repository,
+        evidence=evidence,
     )
     return handle, service
 
@@ -794,6 +815,335 @@ def experiment_validate(
     with _errors():
         _handle, service = _experiment_components()
         _emit(service.validate(), as_json)
+
+
+# ---------------------------------------------------------------- standard
+@standard_app.command("compile")
+def standard_compile(
+    incremental: bool = typer.Option(True, "--incremental/--full-rebuild"),
+    full_rebuild: bool = typer.Option(False, "--full-rebuild"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Compile accepted knowledge + reviewed results into candidates."""
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(
+            service.compile(incremental=incremental, full_rebuild=full_rebuild),
+            as_json,
+        )
+
+
+@standard_app.command("candidates")
+def standard_candidates(
+    status: str = typer.Option(None, "--status"),
+    domain: str = typer.Option(None, "--domain"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.candidates(status=status, domain=domain), as_json)
+
+
+@standard_app.command("candidate")
+def standard_candidate(
+    candidate_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.candidate(candidate_id), as_json)
+
+
+@standard_app.command("review")
+def standard_review(
+    candidate_id: str = typer.Argument(...),
+    decision: str = typer.Option(..., "--decision"),
+    reason: str = typer.Option(..., "--reason"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Review a candidate (ACCEPT/REJECT/SUPERSEDE/REVIEW_REQUIRED)."""
+    with _errors():
+        _handle, service = _standards_components()
+        plan = {
+            "action": decision,
+            "candidate_id": candidate_id,
+            "reason": reason,
+        }
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        _emit(service.review(candidate_id, decision=decision, reason=reason), as_json)
+
+
+@standard_app.command("promote")
+def standard_promote(
+    candidate_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    security_path: bool = typer.Option(False, "--security-path"),
+    security_approval: str = typer.Option(None, "--security-approval", help="JSON"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        approval = None
+        if security_approval:
+            approval = json.loads(security_approval)
+        plan = {
+            "action": "PROMOTE",
+            "candidate_id": candidate_id,
+            "security_path": security_path,
+        }
+        if dry_run:
+            _emit({"plan": plan, "applied": False}, as_json)
+            return
+        _emit(
+            service.promote(
+                candidate_id,
+                reason=reason,
+                security_path=security_path,
+                security_approval=approval,
+            ),
+            as_json,
+        )
+
+
+@standard_app.command("reject")
+def standard_reject(
+    candidate_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.reject(candidate_id, reason=reason), as_json)
+
+
+@standard_app.command("inspect")
+def standard_inspect(
+    rule_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.inspect_rule(rule_id), as_json)
+
+
+@standard_app.command("list")
+def standard_list(
+    status: str = typer.Option(None, "--status"),
+    domain: str = typer.Option(None, "--domain"),
+    level: str = typer.Option(None, "--level"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.list_rules(status=status, domain=domain, level=level), as_json)
+
+
+@standard_app.command("diff")
+def standard_diff(
+    old_version: str = typer.Argument(...),
+    new_version: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.diff(old_version, new_version), as_json)
+
+
+@standard_app.command("validate")
+def standard_validate(
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.validate(), as_json)
+
+
+@standard_app.command("release")
+def standard_release(
+    version: str = typer.Argument(...),
+    title: str = typer.Option(..., "--title"),
+    description: str = typer.Option("", "--description"),
+    force: bool = typer.Option(False, "--force"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        issues = service.validate()["issues"]
+        plan = {"action": "RELEASE", "version": version, "title": title}
+        if dry_run:
+            _emit({"plan": plan, "pre_release_issues": issues, "applied": False}, as_json)
+            return
+        _emit(
+            service.release(version, title=title, description=description, force=force),
+            as_json,
+        )
+
+
+@standard_app.command("snapshot")
+def standard_snapshot(
+    release_version: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.snapshot(release_version), as_json)
+
+
+@standard_app.command("migrate-plan")
+def standard_migrate_plan(
+    from_standard: str = typer.Argument(...),
+    to_standard: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.migrate_plan(from_standard, to_standard), as_json)
+
+
+@standard_app.command("deprecate")
+def standard_deprecate(
+    rule_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.deprecate(rule_id, reason=reason), as_json)
+
+
+@standard_app.command("remove")
+def standard_remove(
+    rule_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.remove(rule_id, reason=reason), as_json)
+
+
+# ----------------------------------------------------------------- profile
+@profile_app.command("list")
+def profile_list(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.list_profiles(), as_json)
+
+
+@profile_app.command("inspect")
+def profile_inspect(
+    profile_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.inspect_profile(profile_id), as_json)
+
+
+@profile_app.command("resolve")
+def profile_resolve(
+    profiles: list[str] = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.resolve_profiles(profiles), as_json)
+
+
+@profile_app.command("validate")
+def profile_validate(
+    profiles: list[str] = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.validate_profiles(profiles), as_json)
+
+
+# --------------------------------------------------------------- exception
+@exception_app.command("request")
+def exception_request(
+    rule_id: str = typer.Argument(...),
+    scope: str = typer.Option(..., "--scope"),
+    reason: str = typer.Option(..., "--reason"),
+    risk_acceptance: str = typer.Option("", "--risk-acceptance"),
+    expires_hours: float = typer.Option(2160.0, "--expires-hours"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    from datetime import datetime, timedelta
+
+    with _errors():
+        _handle, service = _standards_components()
+        expires_at = datetime.now().astimezone().replace(tzinfo=None) + timedelta(
+            hours=expires_hours
+        )
+        _emit(
+            service.request_exception(
+                rule_id=rule_id,
+                scope=scope,
+                reason=reason,
+                risk_acceptance=risk_acceptance,
+                expires_at=expires_at,
+            ),
+            as_json,
+        )
+
+
+@exception_app.command("approve")
+def exception_approve(
+    exception_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    higher_approval: bool = typer.Option(False, "--higher-approval"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(
+            service.approve_exception(
+                exception_id,
+                approver="cli",
+                reason=reason,
+                higher_approval=higher_approval,
+            ),
+            as_json,
+        )
+
+
+@exception_app.command("reject")
+def exception_reject(
+    exception_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.reject_exception(exception_id, reason=reason), as_json)
+
+
+@exception_app.command("revoke")
+def exception_revoke(
+    exception_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.revoke_exception(exception_id, reason=reason), as_json)
+
+
+@exception_app.command("list")
+def exception_list(
+    rule_id: str = typer.Option(None, "--rule-id"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service = _standards_components()
+        _emit(service.list_exceptions(rule_id), as_json)
 
 
 if __name__ == "__main__":

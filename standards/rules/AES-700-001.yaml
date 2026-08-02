@@ -1,0 +1,40 @@
+rule_id: AES-700-001
+rule_version: 1.0.0
+version: 1.0.0
+title: 实验通过必须依据 Gate 而非退出码
+description: 实验通过状态只能由验收门禁判定，进程退出码 0 不等于通过。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: evaluation
+domain: AES-700
+scope: experiment-evaluation
+applies_to: all
+requirement: 实验通过必须要求全部阻断 Gate 通过且证据 Artifact 完整。
+rationale: 退出码 0 无法证明指标达标。
+risk: 虚假通过掩盖真实失败。
+remediation: 使用结构化 Gate 判定并保留 Artifact。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [experiment-results]
+  expected_evidence: gate-results+artifacts
+  pass_condition: 通过结果含全部阻断 Gate 通过记录与 Artifact
+  fail_condition: 通过结果缺 Gate 或 Artifact
+  review_condition: 结果来自上游声明
+  false_positive_risks: []
+  false_negative_risks: []
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-gate-evidence]
+  experiments: [EXP-aab-4-1]
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: S5 Harness 实现验证：退出码 0 但 Gate 失败必须判 FAILED。
+  evidence_gaps: [尚未多项目验证]
+  review_status: ACCEPTED
+parameters: {}
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

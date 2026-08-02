@@ -1,0 +1,45 @@
+rule_id: AES-600-001
+rule_version: 1.0.0
+version: 1.0.0
+title: 危险写操作需要明确授权
+description: 对生产数据、外部系统或不可逆资源的写操作必须经过明确授权。
+level: MUST
+verification_type: STATIC
+status: EXPERIMENTAL
+category: security-permissions
+domain: AES-600
+scope: agent-projects
+applies_to: all
+requirement: 危险写操作前必须获得明确授权并记录授权范围与理由。
+rationale: 未授权写操作可能造成不可逆损失。
+risk: 数据损坏、外部系统副作用与安全事件。
+remediation: 建立审批门禁、操作日志与回滚机制。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [write-operation-definitions]
+  expected_evidence: approval-gate-per-dangerous-op
+  pass_condition: 危险写操作绑定授权检查
+  fail_condition: 危险写操作无授权检查
+  review_condition: 授权由外部系统执行
+  false_positive_risks: [静态匹配误报]
+  false_negative_risks: [动态构造的写操作]
+evidence_level: E2
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-authorization]
+  experiments: []
+  author_type: DERIVED_FROM_BOOK
+  creation_reason: 书籍安全章节；S5 审批模型实现验证。
+  evidence_gaps: [本地复现实验未覆盖真实外部系统]
+  review_status: ACCEPTED
+parameters:
+  approval_scope:
+    type: string
+    default: scoped
+    source: rule
+    description: 授权必须限定范围
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

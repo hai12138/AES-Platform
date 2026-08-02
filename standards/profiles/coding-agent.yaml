@@ -1,0 +1,18 @@
+profile_id: coding-agent
+version: 1.0.0
+name: Coding Agent
+title: Coding Agent 项目
+description: 面向编码 Agent 与 Harness 场景的规则组合。
+status: STABLE
+base_profiles: [base-agent]
+enabled_rule_scopes: [AES-100, AES-1300]
+rules: []
+excludes: []
+rule_parameters: {}
+protected_rule_scope: [AES-600-001]
+required_capabilities: [code-execution, git]
+recommended_skills: [aes-init-agent-project]
+required_evaluations: []
+conflict_resolutions: []
+templates: [coding-agent-project]
+introduced_in: AES 1.0.0

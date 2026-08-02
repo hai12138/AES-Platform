@@ -1,0 +1,18 @@
+profile_id: multi-agent
+version: 1.0.0
+name: Multi-Agent
+title: 多 Agent 协作项目
+description: 面向多 Agent 协作场景的规则组合。
+status: EXPERIMENTAL
+base_profiles: [base-agent]
+enabled_rule_scopes: [AES-1200]
+rules: []
+excludes: []
+rule_parameters: {}
+protected_rule_scope: [AES-600-001]
+required_capabilities: [agent-communication]
+recommended_skills: [aes-review-multi-agent]
+required_evaluations: []
+conflict_resolutions: []
+templates: []
+introduced_in: AES 1.0.0

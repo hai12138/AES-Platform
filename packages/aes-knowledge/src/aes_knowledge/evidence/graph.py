@@ -141,6 +141,73 @@ ALLOWED_COMBOS: dict[tuple[EvidenceNodeType, EvidenceEdgeType], set[EvidenceNode
         EvidenceNodeType.EXPERIMENT,
         EvidenceNodeType.EXPERIMENT_RESULT,
     },
+    # ---- ADR-0005: S6 standards governance domain ----
+    (EvidenceNodeType.KNOWLEDGE_ATOM, EvidenceEdgeType.PROPOSES): {
+        EvidenceNodeType.RULE_CANDIDATE
+    },
+    (EvidenceNodeType.EXPERIMENT_RESULT, EvidenceEdgeType.PROPOSES): {
+        EvidenceNodeType.RULE_CANDIDATE
+    },
+    (EvidenceNodeType.RULE_CANDIDATE, EvidenceEdgeType.DERIVED_FROM): {
+        EvidenceNodeType.KNOWLEDGE_ATOM,
+        EvidenceNodeType.EXPERIMENT_RESULT,
+        EvidenceNodeType.EXPERIMENT_RUN,
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.DERIVED_FROM): {
+        EvidenceNodeType.RULE_CANDIDATE
+    },
+    (EvidenceNodeType.RULE_CANDIDATE, EvidenceEdgeType.PROMOTED_TO): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.STANDARD_RULE_VERSION, EvidenceEdgeType.VERSION_OF): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.APPLIES_TO): {
+        EvidenceNodeType.PROFILE
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.INCLUDED_IN): {
+        EvidenceNodeType.STANDARD_SNAPSHOT
+    },
+    (EvidenceNodeType.PROFILE, EvidenceEdgeType.INCLUDED_IN): {
+        EvidenceNodeType.STANDARD_SNAPSHOT
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.REQUIRES): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.CONFLICTS_WITH): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.EXEMPTED_BY): {
+        EvidenceNodeType.EXCEPTION
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.RELEASED_IN): {
+        EvidenceNodeType.STANDARD_RELEASE
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.SUPERSEDES): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.RULE_CANDIDATE, EvidenceEdgeType.SUPERSEDES): {
+        EvidenceNodeType.RULE_CANDIDATE
+    },
+    (EvidenceNodeType.STANDARD_RULE_VERSION, EvidenceEdgeType.SUPERSEDES): {
+        EvidenceNodeType.STANDARD_RULE_VERSION
+    },
+    (EvidenceNodeType.STANDARD_RULE, EvidenceEdgeType.CONTRADICTS): {
+        EvidenceNodeType.STANDARD_RULE
+    },
+    (EvidenceNodeType.GOVERNANCE_REVIEW, EvidenceEdgeType.REVIEWED_AS): {
+        EvidenceNodeType.RULE_CANDIDATE,
+        EvidenceNodeType.STANDARD_RULE,
+    },
+    (EvidenceNodeType.STANDARD_RELEASE, EvidenceEdgeType.CONTAINS): {
+        EvidenceNodeType.STANDARD_RULE_VERSION,
+        EvidenceNodeType.PROFILE,
+        EvidenceNodeType.STANDARD_SNAPSHOT,
+    },
+    (EvidenceNodeType.STANDARD_SNAPSHOT, EvidenceEdgeType.CONTAINS): {
+        EvidenceNodeType.STANDARD_RULE,
+        EvidenceNodeType.PROFILE,
+    },
 }
 
 CYCLE_EDGE_TYPES = {

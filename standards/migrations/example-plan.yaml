@@ -1,0 +1,11 @@
+# 规范迁移示例（文档用途；实际迁移计划通过 `aes standard migrate-plan` 生成）。
+migration_id: MIG-example
+from_standard: AES 1.0.0
+to_standard: AES 1.1.0
+rule_changes:
+  - rule_id: AES-500-001
+    change_kind: PARAMETER_CHANGED
+    from_version: 1.0.0
+    to_version: 1.0.1
+breaking_changes: []
+rollback: 恢复 AES 1.0.0 Snapshot 与项目锁定。

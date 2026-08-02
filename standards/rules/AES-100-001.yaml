@@ -1,0 +1,45 @@
+rule_id: AES-100-001
+rule_version: 1.0.0
+version: 1.0.0
+title: 配置修改前必须备份
+description: 项目配置修改前必须建立可恢复的备份。
+level: SHOULD
+verification_type: STATIC
+status: STABLE
+category: project-basics
+domain: AES-100
+scope: agent-projects
+applies_to: all
+requirement: 修改配置前创建备份或版本控制记录，确保可回滚。
+rationale: 配置回滚失败会导致环境不可恢复。
+risk: 不可恢复的配置损坏。
+remediation: 使用版本控制提交或配置备份机制。
+verification:
+  verification_type: STATIC
+  validator_capability: aes-inspector
+  inputs: [git-history, config-files]
+  expected_evidence: file+line evidence
+  pass_condition: 修改前存在备份或提交记录
+  fail_condition: 修改前无备份且无提交记录
+  review_condition: 无法确认修改前状态
+  false_positive_risks: []
+  false_negative_risks: [未纳入版本控制的配置]
+evidence_level: E3
+provenance:
+  source_blocks: []
+  knowledge_atoms: [KA-aab-config-backup]
+  experiments: []
+  author_type: HUMAN_LOCAL_RESEARCH
+  creation_reason: AES 本地工程实践提炼：配置变更必须可回滚。
+  evidence_gaps: [尚未在真实 Agent 项目大规模验证]
+  review_status: ACCEPTED
+parameters:
+  backup_required:
+    type: boolean
+    default: true
+    source: rule
+    description: 是否强制备份
+dependencies: []
+conflicts: []
+exceptions: []
+maintainer: aes

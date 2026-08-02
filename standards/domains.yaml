@@ -1,0 +1,43 @@
+domains:
+  - code: AES-100
+    name: 项目基础
+    description: 项目骨架、命名、依赖与验收基线
+  - code: AES-200
+    name: Agent 架构
+    description: Agent 结构、循环、终止条件与角色边界
+  - code: AES-300
+    name: 上下文工程
+    description: 上下文窗口、压缩、检索与提示工程
+  - code: AES-400
+    name: 记忆与知识库
+    description: 记忆分层、持久化与知识一致性
+  - code: AES-500
+    name: 工具与 MCP
+    description: 工具定义、调用边界、超时与 MCP 集成
+  - code: AES-600
+    name: 安全与权限
+    description: 凭据、授权、数据保护与安全沙箱
+  - code: AES-700
+    name: 评估
+    description: 评估数据集、指标、门禁与实验证据
+  - code: AES-800
+    name: 可观测性
+    description: 日志、追踪、审计与监控
+  - code: AES-900
+    name: 性能与成本
+    description: 延迟、Token 成本与资源效率
+  - code: AES-1000
+    name: 部署与运行
+    description: 打包、发布、环境与回滚
+  - code: AES-1100
+    name: 持续进化
+    description: 知识更新、规范演进与项目升级
+  - code: AES-1200
+    name: 多 Agent
+    description: 多 Agent 协作、通信与冲突仲裁
+  - code: AES-1300
+    name: Coding Agent Harness
+    description: 开发工具适配、Skill 与自动化门禁
+  - code: AES-1400
+    name: 多模态与实时交互
+    description: 多模态输入输出与实时交互约束
