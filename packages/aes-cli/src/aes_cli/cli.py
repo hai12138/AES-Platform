@@ -37,6 +37,17 @@ from aes_standards.service import StandardsService
 from aes_standards.storage.repository import StandardsRepository
 from aes_storage.engine import StorageHandle, create_engine, is_initialized, open_storage
 from aes_storage.migrate import upgrade_to_head
+from aes_inspector.service import InspectorService
+from aes_inspector.storage.repository import InspectorRepository
+from aes_validator.audit import AuditService
+from aes_validator.reports import (
+    render_html,
+    render_json,
+    render_markdown,
+    render_sarif,
+    render_terminal,
+)
+from aes_validator.storage.repository import ValidatorRepository
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -65,6 +76,8 @@ retrieval_app = typer.Typer(help="Retrieval evaluation")
 app.add_typer(retrieval_app, name="retrieval")
 retrieval_dataset_app = typer.Typer(help="Retrieval evaluation datasets")
 retrieval_app.add_typer(retrieval_dataset_app, name="dataset")
+project_app = typer.Typer(help="Project Inspector and Static Validator")
+app.add_typer(project_app, name="project")
 
 
 def _runtime() -> RuntimeConfig:
@@ -210,6 +223,27 @@ def _retrieval_components():
         retrieval_repository,
         projectors,
     )
+
+
+def _project_components():
+    config = _runtime()
+    handle = _open_storage(config)
+    inspector_repository = InspectorRepository(handle)
+    service = InspectorService(inspector_repository)
+    return handle, service, inspector_repository
+
+
+def _audit_components():
+    handle = _open_storage(config := _runtime())
+    standards_repository = StandardsRepository(handle)
+    validator_repository = ValidatorRepository(handle)
+    inspector_repository = InspectorRepository(handle)
+    service = AuditService(
+        standards_repository=standards_repository,
+        validator_repository=validator_repository,
+        inspector_repository=inspector_repository,
+    )
+    return handle, service, validator_repository, standards_repository
 
 
 def _search_terminal(data: dict) -> str:
@@ -1501,6 +1535,301 @@ def retrieval_report(
             typer.echo(data.get("markdown", ""))
         else:
             _emit(data, as_json)
+
+
+@project_app.command("init")
+def project_init(
+    path: str = typer.Argument(...),
+    profile: list[str] = typer.Option([], "--profile"),
+    project_id: str = typer.Option("", "--project-id"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Initialize .aes/project.yaml for a project (never overwrites silently)."""
+    with _errors():
+        from aes_validator.project_config import (
+            write_project_yaml,
+        )
+
+        from aes_inspector.scan.boundary import SecurityBoundary
+
+        root = SecurityBoundary(path).root
+        target = root / ".aes" / "project.yaml"
+        if target.exists() and not dry_run:
+            typer.echo(f"error: {target} already exists; refusing to overwrite", err=True)
+            raise typer.Exit(2)
+        config = {
+            "project_id": project_id or root.name,
+            "profiles": profile or ["base-agent"],
+            "exclude_paths": [],
+            "scan_limits": {},
+            "report": {},
+        }
+        if dry_run:
+            _emit({"dry_run": True, "target": str(target), "config": config}, as_json)
+            return
+        write_project_yaml(target, config)
+        _emit({"created": str(target), "project_id": config["project_id"]}, as_json)
+
+
+@project_app.command("inspect")
+def project_inspect(
+    path: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+) -> None:
+    """Securely scan a project and build its inventory + capability graph."""
+    with _errors():
+        _handle, service, _repository = _project_components()
+        result = service.inspect(path)
+        if dry_run:
+            _emit({"dry_run": True, "project_id": result["project_id"]}, as_json)
+            return
+        _emit(result, as_json)
+
+
+@project_app.command("inventory")
+def project_inventory(
+    project_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _project_components()
+        scan = repository.latest_scan(project_id)
+        if scan is None:
+            typer.echo(f"no scan for project {project_id}", err=True)
+            raise typer.Exit(3)
+        inventory = repository.get_inventory(scan["scan_id"])
+        _emit(inventory or {"project_id": project_id}, as_json)
+
+
+@project_app.command("profiles")
+def project_profiles(
+    project_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _project_components()
+        scan = repository.latest_scan(project_id)
+        if scan is None:
+            typer.echo(f"no scan for project {project_id}", err=True)
+            raise typer.Exit(3)
+        recommendations = _load_recommendations(repository, scan["scan_id"])
+        _emit({"project_id": project_id, "recommendations": recommendations}, as_json)
+
+
+@project_app.command("lock")
+def project_lock(
+    path: str = typer.Argument(...),
+    release: str = typer.Option("", "--standard"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Write .aes/aes.lock from the resolved standard snapshot."""
+    with _errors():
+        from aes_validator.project_config import (
+            ProjectConfig,
+            write_lock_yaml,
+        )
+        from aes_validator.resolution import StandardResolver
+        _handle, _service, _repository, standards_repository = _audit_components()
+        from aes_inspector.scan.boundary import SecurityBoundary
+
+        root = SecurityBoundary(path).root
+        project_config = ProjectConfig(project_id=root.name)
+        resolver = StandardResolver(standards_repository)
+        standard = resolver.resolve(
+            project_config=project_config, user_release=release
+        )
+        lock_data = {
+            "standard": {
+                "release": standard.release_version,
+                "snapshot": standard.snapshot_id,
+            },
+            "profiles": standard.profile_versions,
+            "rules": standard.rule_versions,
+            "validators": {},
+            "exceptions": [exc["exception_id"] for exc in standard.exceptions],
+            "retrieval": {"index_snapshot": ""},
+        }
+        target = root / ".aes" / "aes.lock"
+        if dry_run:
+            _emit({"dry_run": True, "target": str(target), "lock": lock_data}, as_json)
+            return
+        write_lock_yaml(target, lock_data)
+        _emit({"created": str(target), "standard": standard.release_version}, as_json)
+
+
+@project_app.command("status")
+def project_status(
+    project_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _project_components()
+        project = repository.get_project(project_id)
+        if project is None:
+            typer.echo(f"unknown project {project_id}", err=True)
+            raise typer.Exit(3)
+        scan = repository.latest_scan(project_id)
+        from aes_validator.storage.repository import ValidatorRepository
+
+        audits = ValidatorRepository(_handle).list_audits(project_id)
+        _emit(
+            {
+                "project_id": project_id,
+                "name": project["name"],
+                "latest_scan": scan,
+                "audits": audits,
+            },
+            as_json,
+        )
+
+
+def _load_recommendations(repository, scan_id: str) -> list[dict]:
+    from sqlalchemy import select
+
+    from aes_inspector.storage.models import ProfileRecommendationModel
+
+    with repository.handle.session() as session:
+        rows = session.scalars(
+            select(ProfileRecommendationModel).where(
+                ProfileRecommendationModel.scan_id == scan_id
+            )
+        ).all()
+        return [
+            {
+                "profile_id": row.profile_id,
+                "recommendation": row.recommendation,
+                "confidence": row.confidence,
+                "reason": row.reason,
+            }
+            for row in rows
+        ]
+
+
+@app.command("validate")
+def validate_project(
+    path: str = typer.Argument(...),
+    profile: list[str] = typer.Option([], "--profile"),
+    standard: str = typer.Option("", "--standard"),
+    format: str = typer.Option("terminal", "--format", help="terminal|json|markdown|html|sarif"),
+    changed_only: bool = typer.Option(False, "--changed-only"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run a static audit against the resolved Standard Snapshot."""
+    with _errors():
+        _handle, service, repository, _standards = _audit_components()
+        audit = service.audit(
+            root=path,
+            user_release=standard,
+            user_profiles=profile or None,
+            changed_only=changed_only,
+        )
+        if dry_run:
+            _emit({"dry_run": True, "audit_id": audit["audit_id"]}, as_json)
+            return
+        content = _render_report(audit, format)
+        if as_json or format == "json":
+            typer.echo(content)
+        else:
+            typer.echo(content)
+
+
+@app.command("audit")
+def audit_project(
+    path: str = typer.Argument(...),
+    profile: list[str] = typer.Option([], "--profile"),
+    standard: str = typer.Option("", "--standard"),
+    format: str = typer.Option("terminal", "--format"),
+    changed_only: bool = typer.Option(False, "--changed-only"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Alias for `aes validate` returning the audit summary."""
+    with _errors():
+        _handle, service, repository, _standards = _audit_components()
+        audit = service.audit(
+            root=path,
+            user_release=standard,
+            user_profiles=profile or None,
+            changed_only=changed_only,
+        )
+        _emit(
+            {
+                "audit_id": audit["audit_id"],
+                "status": audit["score"]["overall_status"],
+            },
+            as_json,
+        )
+
+
+@app.command("audit")
+def audit_dispatch(
+    action: str = typer.Argument(..., help="project path, or inspect|compare|report"),
+    second: str = typer.Argument(None, help="audit id / new audit id"),
+    third: str = typer.Argument(None, help="new audit id (compare only)"),
+    format: str = typer.Option("terminal", "--format", help="terminal|json|markdown|html|sarif"),
+    profile: list[str] = typer.Option([], "--profile"),
+    standard: str = typer.Option("", "--standard"),
+    changed_only: bool = typer.Option(False, "--changed-only"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run or inspect audits: `aes audit <path>` / inspect|compare|report."""
+    with _errors():
+        _handle, service, repository, _standards = _audit_components()
+        if action == "inspect":
+            audit = repository.get_audit(second or "")
+            if audit is None:
+                typer.echo(f"unknown audit {second}", err=True)
+                raise typer.Exit(3)
+            _emit(audit, as_json)
+            return
+        if action == "compare":
+            old_audit = repository.get_audit(second or "")
+            new_audit = repository.get_audit(third or "")
+            if old_audit is None or new_audit is None:
+                typer.echo("usage: aes audit compare <old-audit> <new-audit>", err=True)
+                raise typer.Exit(3)
+            comparison = service.compare(old_audit, new_audit)
+            repository.save_comparison(old_audit["audit_id"], new_audit["audit_id"], comparison)
+            _emit(comparison, as_json)
+            return
+        if action == "report":
+            audit = repository.get_audit(second or "")
+            if audit is None:
+                typer.echo(f"unknown audit {second}", err=True)
+                raise typer.Exit(3)
+            content = _render_report(audit, format)
+            repository.save_report(audit["audit_id"], format, content)
+            typer.echo(content)
+            return
+        # Default: `aes audit <path>` runs a new audit.
+        audit = service.audit(
+            root=action,
+            user_release=standard,
+            user_profiles=profile or None,
+            changed_only=changed_only,
+        )
+        _emit(
+            {
+                "audit_id": audit["audit_id"],
+                "status": audit["score"]["overall_status"],
+            },
+            as_json,
+        )
+
+
+def _render_report(audit: dict, report_format: str) -> str:
+    if report_format == "json":
+        return render_json(audit)
+    if report_format == "markdown":
+        return render_markdown(audit)
+    if report_format == "html":
+        return render_html(audit)
+    if report_format == "sarif":
+        return render_sarif(audit)
+    return render_terminal(audit)
 
 
 if __name__ == "__main__":

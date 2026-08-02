@@ -1,0 +1,17 @@
+[project]
+name = "aes-inspector"
+version = "0.1.0"
+description = "AES Lab Project Inspector: secure scanning, detectors, inventory and capability graph (S8)"
+requires-python = ">=3.12"
+dependencies = [
+    "aes-core",
+    "aes-storage",
+    "aes-standards",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aes_inspector"]
