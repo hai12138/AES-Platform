@@ -38,7 +38,7 @@ def test_upgrade_creates_s5_tables(tmp_path: Path) -> None:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("knowledge_atoms"), "S4 tables must remain"
     assert inspector.has_table("source_blocks"), "S3 tables must remain"
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"
 
 
 def test_downgrade_to_0004_keeps_s4_and_drops_s5(tmp_path: Path) -> None:
@@ -62,14 +62,14 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S5_TABLES + ["storage_metadata", "source_definitions"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"
 
 
 def test_upgrade_is_idempotent(tmp_path: Path) -> None:
     url = build_sqlite_url(tmp_path / "mig.sqlite3")
     upgrade_to_head(url)
     upgrade_to_head(url)
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"
 
 
 def test_upgrade_backs_up_existing_database_before_s5_migration(tmp_path: Path) -> None:
@@ -81,4 +81,4 @@ def test_upgrade_backs_up_existing_database_before_s5_migration(tmp_path: Path) 
     records = manager.list_records()
     assert records, "S5 migration must back up the pre-migration database"
     assert manager.verify(records[-1]) is True
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"

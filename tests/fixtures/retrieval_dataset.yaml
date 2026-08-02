@@ -1,0 +1,191 @@
+# S7 retrieval evaluation dataset (local fixture; no network/models required).
+dataset_id: DS-7001
+name: AES Retrieval Fixture Dataset
+version: 1.0.0
+description: >-
+  本地混合检索评估集：覆盖精确规则号、中英文概念、反模式、实验、Profile、
+  权威层级、状态过滤、Citation 与无答案查询。实体引用使用
+  entity:<TYPE>:<entity_id>，评估运行前解析为索引中的实际 document_id。
+cases:
+  - case_id: exact-rule-id
+    query: AES-500-001
+    query_type: EXACT_ID_LOOKUP
+    language: en
+    expected_exact_ids: [entity:STANDARD_RULE:AES-500-001]
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    expected_citations: [AES-500-001]
+    notes: 精确规则号必须精确命中并置顶
+    source: fixture
+
+  - case_id: rule-chinese-concept
+    query: 外部工具调用必须设置超时
+    query_type: RULE_SEARCH
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    expected_citations: [AES-500-001]
+    notes: 中文规范查询应优先返回正式规则
+    source: fixture
+
+  - case_id: rule-english-concept
+    query: external tool calls must define a timeout
+    query_type: RULE_SEARCH
+    language: en
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    expected_citations: [AES-500-001]
+    source: fixture
+
+  - case_id: mixed-language
+    query: Agent 循环必须存在 termination 条件
+    query_type: RULE_SEARCH
+    language: mixed
+    relevant_documents: [entity:STANDARD_RULE:AES-200-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-200-001: 3}
+    expected_authority: L7
+    source: fixture
+
+  - case_id: anti-pattern
+    query: 反模式：不设置工具超时导致挂起
+    query_type: ANTI_PATTERN
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 2}
+    expected_authority: L7
+    source: fixture
+
+  - case_id: how-to
+    query: 如何避免 Agent 无限循环
+    query_type: HOW_TO
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-200-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-200-001: 3}
+    expected_authority: L7
+    source: fixture
+
+  - case_id: profile-search
+    query: coding-agent profile
+    query_type: PROFILE_SEARCH
+    language: en
+    relevant_documents: [entity:PROFILE:coding-agent]
+    relevance_grades: {entity:PROFILE:coding-agent: 3}
+    expected_authority: L8
+    source: fixture
+
+  - case_id: source-search
+    query: 来源章节：工具使用规范
+    query_type: SOURCE_SEARCH
+    language: zh
+    relevant_documents: [entity:SOURCE_BLOCK:tools-chapter]
+    relevance_grades: {entity:SOURCE_BLOCK:tools-chapter: 3}
+    expected_authority: L0
+    notes: 章节完整获取：相关 Source Block 应被检索
+    source: fixture
+
+  - case_id: version-query
+    query: AES-500-001 v1.0.0
+    query_type: EXACT_ID_LOOKUP
+    language: en
+    expected_exact_ids: [entity:STANDARD_RULE:AES-500-001]
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    source: fixture
+
+  - case_id: code-identifier
+    query: timeout_seconds 参数
+    query_type: CONCEPT_SEARCH
+    language: mixed
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    source: fixture
+
+  - case_id: short-fuzzy
+    query: 超时
+    query_type: UNKNOWN
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 2}
+    source: fixture
+
+  - case_id: long-natural
+    query: >-
+      如果我的 Agent 需要调用外部 API，如何确保调用不会因为服务无响应而无限等待？
+    query_type: HOW_TO
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    source: fixture
+
+  - case_id: no-answer
+    query: 量子隧穿与煎蛋烹饪的相似性
+    query_type: UNKNOWN
+    language: zh
+    relevant_documents: []
+    forbidden_documents: [entity:STANDARD_RULE:AES-500-001]
+    expected_authority: ""
+    notes: 无答案查询不得强行返回无关高权威规则
+    source: fixture
+
+  - case_id: authority-ordering
+    query: 工具超时规则
+    query_type: RULE_SEARCH
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    notes: 正式规则不得被相似度更高的低权威内容压过
+    source: fixture
+
+  - case_id: status-filter
+    query: 循环 终止
+    query_type: RULE_SEARCH
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-200-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-200-001: 3}
+    filters: {include_candidates: false}
+    forbidden_documents: [entity:RULE_CANDIDATE:CAND-9001]
+    notes: REVIEW_REQUIRED/GENERATED 内容默认不得进入普通结果
+    source: fixture
+
+  - case_id: candidate-included
+    query: 循环 终止
+    query_type: RULE_SEARCH
+    language: zh
+    relevant_documents: [entity:RULE_CANDIDATE:CAND-9001]
+    relevance_grades: {entity:RULE_CANDIDATE:CAND-9001: 2}
+    filters: {include_candidates: true}
+    notes: 研究模式显式包含候选
+    source: fixture
+
+  - case_id: traceability
+    query: 追溯 工具超时规则 来源
+    query_type: TRACEABILITY
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 3}
+    expected_authority: L7
+    expected_citations: [AES-500-001]
+    source: fixture
+
+  - case_id: full-chapter
+    query: 请提供完整章节：外部工具与 MCP 使用
+    query_type: SOURCE_SEARCH
+    language: zh
+    relevant_documents: [entity:SOURCE_BLOCK:tools-chapter]
+    relevance_grades: {entity:SOURCE_BLOCK:tools-chapter: 3}
+    expected_authority: L0
+    source: fixture
+
+  - case_id: comparison
+    query: 对比 超时参数默认值 30 秒 与 60 秒
+    query_type: COMPARISON
+    language: zh
+    relevant_documents: [entity:STANDARD_RULE:AES-500-001]
+    relevance_grades: {entity:STANDARD_RULE:AES-500-001: 2}
+    source: fixture

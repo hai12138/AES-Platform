@@ -30,7 +30,7 @@ def test_upgrade_creates_s4_tables(tmp_path: Path) -> None:
     for table in S4_TABLES:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("source_blocks"), "S3 tables must remain"
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"
 
 
 def test_downgrade_to_0003_keeps_s3_and_drops_s4(tmp_path: Path) -> None:
@@ -53,7 +53,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S4_TABLES + ["source_definitions", "storage_metadata"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"
 
 
 def test_upgrade_backs_up_existing_database_before_s4_migration(tmp_path: Path) -> None:
@@ -65,4 +65,4 @@ def test_upgrade_backs_up_existing_database_before_s4_migration(tmp_path: Path) 
     records = manager.list_records()
     assert records, "S4 migration must back up the pre-migration database"
     assert manager.verify(records[-1]) is True
-    assert current_revision(url) == "0006"
+    assert current_revision(url) == "0007"

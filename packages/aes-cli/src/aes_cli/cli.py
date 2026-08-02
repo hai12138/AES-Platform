@@ -18,6 +18,16 @@ from aes_core.config.runtime import RuntimeConfig
 from aes_core.errors import AesError
 from aes_knowledge.atomizer import KnowledgeAtomizer
 from aes_knowledge.evidence import EvidenceGraph, TraceService
+from aes_knowledge.retrieval.context import ContextAssembler
+from aes_knowledge.retrieval.embedding import DeterministicEmbeddingProvider
+from aes_knowledge.retrieval.evaluation.runner import EvaluationRunner
+from aes_knowledge.retrieval.fts5 import FtsIndexManager
+from aes_knowledge.retrieval.index import IndexManager
+from aes_knowledge.retrieval.projection import KnowledgeAtomProjector, SourceBlockProjector
+from aes_knowledge.retrieval.retrieval import RetrievalService, SearchOptions
+from aes_knowledge.retrieval.model.types import SearchResult
+from aes_knowledge.retrieval.storage.repository import RetrievalRepository
+from aes_knowledge.retrieval.vector import create_vector_store
 from aes_knowledge.storage.repository import KnowledgeRepository
 from aes_experiments.evidence import ExperimentEvidence
 from aes_experiments.service import ExperimentService
@@ -27,6 +37,14 @@ from aes_standards.service import StandardsService
 from aes_standards.storage.repository import StandardsRepository
 from aes_storage.engine import StorageHandle, create_engine, is_initialized, open_storage
 from aes_storage.migrate import upgrade_to_head
+from aes_cli.retrieval_projectors import (
+    ExperimentProjector,
+    ExperimentResultProjector,
+    ProfileProjector,
+    RuleCandidateProjector,
+    StandardReleaseProjector,
+    StandardRuleProjector,
+)
 
 app = typer.Typer(name="aes", help="AES Lab - Agent Engineering Standard Laboratory")
 book_app = typer.Typer(help="Book Compiler: deterministic snapshot -> Source Block pipeline")
@@ -43,6 +61,10 @@ profile_app = typer.Typer(help="Profile composition")
 app.add_typer(profile_app, name="profile")
 exception_app = typer.Typer(help="Rule exceptions")
 app.add_typer(exception_app, name="exception")
+retrieval_app = typer.Typer(help="Retrieval evaluation")
+app.add_typer(retrieval_app, name="retrieval")
+retrieval_dataset_app = typer.Typer(help="Retrieval evaluation datasets")
+retrieval_app.add_typer(retrieval_dataset_app, name="dataset")
 
 
 def _runtime() -> RuntimeConfig:
@@ -132,6 +154,87 @@ def _standards_components():
     return handle, service
 
 
+def _block_dict(block) -> dict | None:
+    if block is None:
+        return None
+    return {
+        "file_path": block.file_path,
+        "start_line": block.start_line,
+        "end_line": block.end_line,
+        "raw_content": block.raw_content,
+        "content_hash": block.content_hash,
+    }
+
+
+def _retrieval_components():
+    config = _runtime()
+    handle = _open_storage(config)
+    source_repository = SourceRepository(handle)
+    compiler_repository = CompilerRepository(handle)
+    knowledge_repository = KnowledgeRepository(handle)
+    retrieval_repository = RetrievalRepository(handle)
+    fts = FtsIndexManager(handle)
+    home = Path(str(config.get("aes_home") or default_aes_home()))
+    vector_root = home / "indexes" / "lancedb"
+    vector_store = create_vector_store(backend="lancedb", root=vector_root)
+    embedding = DeterministicEmbeddingProvider()
+    block_lookup = lambda block_id: _block_dict(compiler_repository.get_block(block_id))
+    retrieval = RetrievalService(
+        retrieval_repository,
+        fts,
+        vector_store=vector_store,
+        embedding_provider=embedding,
+        block_lookup=block_lookup,
+    )
+    index_manager = IndexManager(
+        retrieval_repository,
+        fts,
+        vector_store,
+        embedding,
+        vector_store_root=str(vector_root),
+    )
+    projectors = [
+        SourceBlockProjector(compiler_repository, source_repository=source_repository),
+        KnowledgeAtomProjector(knowledge_repository),
+        ExperimentProjector(handle),
+        ExperimentResultProjector(handle),
+        RuleCandidateProjector(handle),
+        StandardRuleProjector(handle),
+        ProfileProjector(handle),
+        StandardReleaseProjector(handle),
+    ]
+    return (
+        handle,
+        index_manager,
+        retrieval,
+        retrieval_repository,
+        projectors,
+    )
+
+
+def _search_terminal(data: dict) -> str:
+    lines = [
+        f"run: {data.get('run_id', '')}",
+        f"snapshot: {data.get('index_snapshot_id', '')}",
+        f"latency: {data.get('latency_ms', 0)} ms",
+        f"mode: {data.get('mode', '')}",
+    ]
+    for result in data.get("results", []):
+        lines.append(
+            f"#{result['rank']} [{result['group']}] L{result['authority_level'][1:]} "
+            f"{result['document_type']} {result['title']} "
+            f"(score={result['relevance_score']}, source={result['source']})"
+        )
+        citation = result.get("citation") or {}
+        if citation:
+            lines.append(
+                f"    citation={citation.get('citation_id', '')} "
+                f"valid={citation.get('valid', False)} "
+                f"reason={citation.get('validation_reason', '')}"
+            )
+    return "\n".join(lines)
+
+
 def _resolve_snapshot(repository: SourceRepository, value: str):
     snapshot = repository.get_snapshot(value)
     if snapshot is not None:
@@ -160,6 +263,19 @@ def _emit(data: Any, as_json: bool) -> None:
 
 
 def _terminal(data: Any) -> str:
+    if isinstance(data, dict) and "snapshot_id" in data and "status" in data:
+        lines = [
+            f"snapshot: {data['snapshot_id']}",
+            f"status: {data['status']}",
+            f"documents: {data.get('document_count', '?')}",
+            f"changed: {data.get('changed_count', 0)}",
+            f"reused: {data.get('reused_count', 0)}",
+            f"dense_index: {data.get('dense_index', False)}",
+            f"elapsed_ms: {data.get('elapsed_ms', 0)}",
+        ]
+        for doc_type, count in sorted(data.get("document_type_counts", {}).items()):
+            lines.append(f"  {doc_type}: {count}")
+        return "\n".join(lines)
     if isinstance(data, dict) and "status" in data:
         lines = [
             f"status: {data['status']}",
@@ -1144,6 +1260,247 @@ def exception_list(
     with _errors():
         _handle, service = _standards_components()
         _emit(service.list_exceptions(rule_id), as_json)
+
+
+@knowledge_app.command("index")
+def knowledge_index(
+    incremental: bool = typer.Option(True, "--incremental/--full-rebuild"),
+    full_rebuild: bool = typer.Option(False, "--full-rebuild", help="force full rebuild"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Build/refresh the hybrid retrieval index snapshot."""
+    with _errors():
+        _handle, index_manager, _retrieval, _repository, projectors = _retrieval_components()
+        _emit(
+            index_manager.build(
+                projectors, incremental=incremental, full_rebuild=full_rebuild
+            ),
+            as_json,
+        )
+
+
+@knowledge_app.command("index-status")
+def knowledge_index_status(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, index_manager, _retrieval, _repository, _projectors = _retrieval_components()
+        _emit(index_manager.status(), as_json)
+
+
+@knowledge_app.command("index-activate")
+def knowledge_index_activate(
+    snapshot_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, index_manager, _retrieval, _repository, _projectors = _retrieval_components()
+        _emit(index_manager.activate(snapshot_id), as_json)
+
+
+@knowledge_app.command("index-rollback")
+def knowledge_index_rollback(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, index_manager, _retrieval, _repository, _projectors = _retrieval_components()
+        _emit(index_manager.rollback(), as_json)
+
+
+@knowledge_app.command("index-validate")
+def knowledge_index_validate(
+    snapshot_id: str | None = typer.Argument(None),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, index_manager, _retrieval, _repository, _projectors = _retrieval_components()
+        _emit(index_manager.index_validate(snapshot_id), as_json)
+
+
+@knowledge_app.command("search")
+def knowledge_search(
+    query: str = typer.Argument(...),
+    top_k: int = typer.Option(10, "--top-k", min=1, max=100),
+    doc_type: list[str] = typer.Option([], "--type", help="document type filter"),
+    status: list[str] = typer.Option([], "--status", help="status filter"),
+    profile: str = typer.Option("", "--profile"),
+    include_candidates: bool = typer.Option(False, "--include-candidates"),
+    include_deprecated: bool = typer.Option(False, "--include-deprecated"),
+    snapshot: str | None = typer.Option(None, "--snapshot"),
+    release: str = typer.Option("", "--release"),
+    mode: str = typer.Option("hybrid", "--mode", help="exact-only|bm25-only|dense-only|hybrid|hybrid-rerank"),
+    format: str = typer.Option("terminal", "--format", help="terminal|json"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Hybrid search over the retrieval index (exact + sparse + dense)."""
+    with _errors():
+        _handle, _index_manager, retrieval, _repository, _projectors = _retrieval_components()
+        response = retrieval.search(
+            query,
+            options=SearchOptions(
+                top_k=top_k,
+                document_types=doc_type,
+                statuses=status,
+                profile=profile,
+                release=release,
+                include_candidates=include_candidates,
+                include_deprecated=include_deprecated,
+                snapshot_id=snapshot,
+                mode=mode,
+            ),
+        )
+        if as_json or format == "json":
+            typer.echo(json.dumps(response, ensure_ascii=False, indent=2, default=str))
+        else:
+            typer.echo(_search_terminal(response))
+
+
+@knowledge_app.command("context")
+def knowledge_context(
+    query: str = typer.Argument(...),
+    task: str = typer.Option("", "--task"),
+    budget_tokens: int = typer.Option(2000, "--budget-tokens", min=100),
+    include_raw: bool = typer.Option(True, "--include-raw/--no-include-raw"),
+    include_experiments: bool = typer.Option(True, "--include-experiments/--no-include-experiments"),
+    include_candidates: bool = typer.Option(False, "--include-candidates"),
+    top_k: int = typer.Option(10, "--top-k"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Assemble a budgeted, authority-ordered context package."""
+    with _errors():
+        _handle, _index_manager, retrieval, _repository, _projectors = _retrieval_components()
+        response = retrieval.search(
+            query,
+            options=SearchOptions(
+                top_k=top_k,
+                include_candidates=include_candidates,
+            ),
+        )
+        results = [SearchResult.from_dict(item) for item in response["results"]]
+        package = ContextAssembler().assemble(
+            results,
+            task=task,
+            budget_tokens=budget_tokens,
+            include_raw=include_raw,
+            include_experiments=include_experiments,
+            include_candidates=include_candidates,
+        )
+        _emit(package.to_dict(), as_json)
+
+
+@knowledge_app.command("cite")
+def knowledge_cite(
+    run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Show validated citations captured for a search run."""
+    with _errors():
+        _handle, _index_manager, _retrieval, repository, _projectors = _retrieval_components()
+        run = repository.get_search_run(run_id)
+        if run is None:
+            typer.echo(f"unknown search run {run_id}", err=True)
+            raise typer.Exit(4)
+        _emit({"run_id": run_id, "citations": repository.citations_for_run(run_id)}, as_json)
+
+
+@retrieval_dataset_app.command("list")
+def retrieval_dataset_list(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, _index_manager, _retrieval, repository, _projectors = _retrieval_components()
+        _emit({"datasets": repository.list_datasets()}, as_json)
+
+
+@retrieval_dataset_app.command("inspect")
+def retrieval_dataset_inspect(
+    dataset_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _index_manager, _retrieval, repository, _projectors = _retrieval_components()
+        dataset = repository.get_dataset(dataset_id)
+        if dataset is None:
+            typer.echo(f"unknown dataset {dataset_id}", err=True)
+            raise typer.Exit(4)
+        _emit(
+            {
+                "dataset_id": dataset.dataset_id,
+                "name": dataset.name,
+                "version": dataset.version,
+                "description": dataset.description,
+                "cases": [
+                    {
+                        "case_id": case.case_id,
+                        "query": case.query,
+                        "query_type": case.query_type,
+                        "relevant_documents": case.relevant_documents,
+                        "forbidden_documents": case.forbidden_documents,
+                    }
+                    for case in dataset.cases
+                ],
+            },
+            as_json,
+        )
+
+
+@retrieval_app.command("evaluate")
+def retrieval_evaluate(
+    dataset_path: str | None = typer.Option(None, "--dataset", help="YAML path or dataset id"),
+    configs: str = typer.Option("", "--configs", help="comma-separated baseline names"),
+    top_k: int = typer.Option(10, "--top-k"),
+    snapshot: str | None = typer.Option(None, "--snapshot"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run retrieval evaluation over a dataset across baseline configs."""
+    with _errors():
+        from pathlib import Path
+
+        _handle, _index_manager, retrieval, repository, _projectors = _retrieval_components()
+        dataset = None
+        if dataset_path:
+            path = Path(dataset_path)
+            if path.exists():
+                from aes_knowledge.retrieval.evaluation.dataset import load_dataset
+
+                dataset = load_dataset(path)
+            else:
+                dataset = repository.get_dataset(dataset_path)
+        if dataset is None:
+            typer.echo("provide --dataset YAML path or existing dataset id", err=True)
+            raise typer.Exit(4)
+        selected = [name.strip() for name in configs.split(",") if name.strip()] or None
+        runner = EvaluationRunner(repository, retrieval)
+        _emit(
+            runner.run(
+                dataset,
+                configs=selected,
+                top_k=top_k,
+                snapshot_id=snapshot,
+            ),
+            as_json,
+        )
+
+
+@retrieval_app.command("compare")
+def retrieval_compare(
+    eval_run_ids: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _index_manager, retrieval, repository, _projectors = _retrieval_components()
+        runner = EvaluationRunner(repository, retrieval)
+        _emit(runner.compare([item.strip() for item in eval_run_ids.split(",")]), as_json)
+
+
+@retrieval_app.command("report")
+def retrieval_report(
+    eval_run_id: str = typer.Argument(...),
+    markdown: bool = typer.Option(False, "--markdown"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _index_manager, retrieval, repository, _projectors = _retrieval_components()
+        runner = EvaluationRunner(repository, retrieval)
+        data = runner.report(eval_run_id, markdown=markdown)
+        if markdown:
+            typer.echo(data.get("markdown", ""))
+        else:
+            _emit(data, as_json)
 
 
 if __name__ == "__main__":
