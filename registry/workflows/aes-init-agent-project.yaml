@@ -1,0 +1,38 @@
+workflow_id: WF-AES-INIT-PROJECT
+version: 1.0.0
+name: aes-init-agent-project
+title: 初始化 Agent 项目
+description: 从项目目标出发解析 Profile 与 Standard Snapshot，生成设计计划、基础配置与评估基线，并以静态验证通过作为完成条件。
+purpose: 创建符合 AES 标准基线的新 Agent 项目
+status: ACCEPTED
+category: project-init
+applicable_profiles: [base-agent, tool-agent, coding-agent]
+applicable_project_states: [new, empty]
+trigger_intents: [初始化项目, 创建 Agent 项目, init agent project, start a new agent project]
+positive_trigger_examples: [帮我初始化一个新的 Agent 项目, create a new coding agent project]
+negative_trigger_examples: [审查现有项目, 修复某个 bug, audit an existing project]
+ambiguous_trigger_examples: [项目怎么开始, how to start]
+inputs: [project-path, goal, target-profile]
+outputs: [design-plan, project-config, evaluation-baseline]
+preconditions: [project path is empty or new, AES CLI available]
+required_capabilities: [AES_CLI, AES_STANDARD_QUERY, AES_PROJECT_INSPECT, AES_STATIC_VALIDATE, USER_APPROVAL, WRITE_FILES]
+optional_capabilities: [AES_KNOWLEDGE_QUERY]
+standard_dependencies: [AES-100-001, AES-700-002]
+knowledge_dependencies: [KA-aab-config-backup]
+steps:
+  - {step_id: gather-goal, step_type: USER_INPUT, title: 收集项目目标, depends_on: []}
+  - {step_id: resolve-profile, step_type: STANDARD_QUERY, title: 解析适用 Profile 与 Standard Snapshot, depends_on: [gather-goal], capability: AES_STANDARD_QUERY}
+  - {step_id: design-plan, step_type: ARTIFACT_WRITE, title: 生成设计计划, depends_on: [resolve-profile], capability: WRITE_FILES, security_classification: LOW}
+  - {step_id: scaffold-config, step_type: AES_CLI_COMMAND, title: 生成项目基础配置, depends_on: [design-plan], capability: AES_CLI, command: [aes, project, init]}
+  - {step_id: approve-scaffold, step_type: USER_APPROVAL, title: 批准基础配置写入, depends_on: [scaffold-config], approval_required: true, security_classification: HIGH}
+  - {step_id: baseline-eval, step_type: AES_CLI_COMMAND, title: 生成评估基线, depends_on: [approve-scaffold], capability: AES_CLI, command: [aes, project, inspect]}
+  - {step_id: static-validate, step_type: STATIC_VALIDATION, title: 执行静态验证, depends_on: [baseline-eval], capability: AES_STATIC_VALIDATE, command: [aes, validate]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 验收门禁：静态验证通过, depends_on: [static-validate]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 失败回滚清理, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: init-static-pass, description: 静态验证无阻断 MUST FAIL}
+failure_policy: stop-on-gate-failure
+rollback_policy: [remove-generated-scaffold, restore-config-backup]
+evidence_requirements: [static-validation-output, project-inventory]
+security_policy: {write-scope: project-only, approval-for-scaffold: true, no-network: true}
+context_budget: 6000

@@ -1,0 +1,35 @@
+workflow_id: WF-AES-PLAN-PROJECT
+version: 1.0.0
+name: aes-plan-agent-project
+title: 规划 Agent 项目
+description: 在初始化前制定架构与实施计划，确认技术选择，不擅自引入复杂框架。
+purpose: 制定可批准的项目实现计划
+status: ACCEPTED
+category: project-plan
+applicable_profiles: [base-agent, tool-agent, rag-agent, multi-agent]
+applicable_project_states: [new, pre-implementation]
+trigger_intents: [规划项目, 制定实现计划, plan the project, architecture plan]
+positive_trigger_examples: [先规划再实现这个 Agent 项目, plan the architecture before coding]
+negative_trigger_examples: [直接写代码, 开始实现, start coding now]
+ambiguous_trigger_examples: [项目计划怎么写, project plan]
+inputs: [project-goal, constraints]
+outputs: [architecture-plan, task-breakdown, approval-record]
+preconditions: [project goal is defined]
+required_capabilities: [AES_KNOWLEDGE_QUERY, AES_STANDARD_QUERY, USER_APPROVAL, CONTEXT_LOADING]
+optional_capabilities: [STRUCTURED_OUTPUT]
+standard_dependencies: [AES-200-001, AES-500-001, AES-600-001]
+knowledge_dependencies: []
+steps:
+  - {step_id: gather-constraints, step_type: USER_INPUT, title: 收集约束与目标, depends_on: []}
+  - {step_id: query-knowledge, step_type: KNOWLEDGE_QUERY, title: 查询相关知识与规则, depends_on: [gather-constraints], capability: AES_KNOWLEDGE_QUERY}
+  - {step_id: draft-plan, step_type: INSTRUCTION, title: 起草架构与任务分解, depends_on: [query-knowledge]}
+  - {step_id: confirm-tech, step_type: USER_APPROVAL, title: 确认技术选型, depends_on: [draft-plan], approval_required: true, security_classification: HIGH}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 计划完成且技术选型已确认, depends_on: [confirm-tech]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 计划修订, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: plan-approved, description: 用户确认技术选型与计划}
+failure_policy: return-to-draft
+rollback_policy: [discard-unapproved-plan]
+evidence_requirements: [approval-record, architecture-plan]
+security_policy: {no-code-changes: true, no-framework-assumption: true}
+context_budget: 5000

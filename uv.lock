@@ -13,9 +13,11 @@ members = [
     "aes-inspector",
     "aes-knowledge",
     "aes-lab",
+    "aes-skills",
     "aes-standards",
     "aes-storage",
     "aes-validator",
+    "aes-workflows",
 ]
 
 [[package]]
@@ -48,9 +50,11 @@ dependencies = [
     { name = "aes-experiments" },
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
+    { name = "aes-skills" },
     { name = "aes-standards" },
     { name = "aes-storage" },
     { name = "aes-validator" },
+    { name = "aes-workflows" },
     { name = "typer" },
 ]
 
@@ -62,9 +66,11 @@ requires-dist = [
     { name = "aes-experiments", editable = "packages/aes-experiments" },
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
+    { name = "aes-skills", editable = "packages/aes-skills" },
     { name = "aes-standards", editable = "packages/aes-standards" },
     { name = "aes-storage", editable = "packages/aes-storage" },
     { name = "aes-validator", editable = "packages/aes-validator" },
+    { name = "aes-workflows", editable = "packages/aes-workflows" },
     { name = "typer", specifier = ">=0.12" },
 ]
 
@@ -187,9 +193,11 @@ dependencies = [
     { name = "aes-experiments" },
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
+    { name = "aes-skills" },
     { name = "aes-standards" },
     { name = "aes-storage" },
     { name = "aes-validator" },
+    { name = "aes-workflows" },
 ]
 
 [package.metadata]
@@ -202,9 +210,34 @@ requires-dist = [
     { name = "aes-experiments", editable = "packages/aes-experiments" },
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
+    { name = "aes-skills", editable = "packages/aes-skills" },
     { name = "aes-standards", editable = "packages/aes-standards" },
     { name = "aes-storage", editable = "packages/aes-storage" },
     { name = "aes-validator", editable = "packages/aes-validator" },
+    { name = "aes-workflows", editable = "packages/aes-workflows" },
+]
+
+[[package]]
+name = "aes-skills"
+version = "0.1.0"
+source = { editable = "packages/aes-skills" }
+dependencies = [
+    { name = "aes-core" },
+    { name = "aes-evaluation" },
+    { name = "aes-standards" },
+    { name = "aes-storage" },
+    { name = "aes-validator" },
+    { name = "aes-workflows" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-evaluation", editable = "packages/aes-evaluation" },
+    { name = "aes-standards", editable = "packages/aes-standards" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
+    { name = "aes-validator", editable = "packages/aes-validator" },
+    { name = "aes-workflows", editable = "packages/aes-workflows" },
 ]
 
 [[package]]
@@ -262,6 +295,27 @@ requires-dist = [
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-standards", editable = "packages/aes-standards" },
     { name = "aes-storage", editable = "packages/aes-storage" },
+]
+
+[[package]]
+name = "aes-workflows"
+version = "0.1.0"
+source = { editable = "packages/aes-workflows" }
+dependencies = [
+    { name = "aes-core" },
+    { name = "aes-evaluation" },
+    { name = "aes-standards" },
+    { name = "aes-storage" },
+    { name = "aes-validator" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-evaluation", editable = "packages/aes-evaluation" },
+    { name = "aes-standards", editable = "packages/aes-standards" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
+    { name = "aes-validator", editable = "packages/aes-validator" },
 ]
 
 [[package]]

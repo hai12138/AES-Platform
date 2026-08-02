@@ -1,0 +1,35 @@
+workflow_id: WF-AES-BOOTSTRAP-EVALUATION
+version: 1.0.0
+name: aes-bootstrap-evaluation
+title: 建立评估基线
+description: 为项目建立可执行的评估数据集、测试入口与门禁，形成可重复基线。
+purpose: 建立评估基线
+status: ACCEPTED
+category: evaluation-bootstrap
+applicable_profiles: [base-agent, coding-agent]
+applicable_project_states: [implemented]
+trigger_intents: [建立评估基线, bootstrap evaluation, 创建评估数据集]
+positive_trigger_examples: [为项目建立评估基线, set up an evaluation baseline]
+negative_trigger_examples: [运行一次评估, 审计项目]
+ambiguous_trigger_examples: [评估怎么做, how to evaluate]
+inputs: [project-path, profile]
+outputs: [evaluation-dataset, test-entry, gate-definition]
+preconditions: [project path exists]
+required_capabilities: [AES_CLI, AES_RUNTIME_EVALUATE, WRITE_FILES, USER_APPROVAL]
+standard_dependencies: [AES-700-001, AES-700-002]
+knowledge_dependencies: [KA-aab-gate-evidence, KA-aab-acceptance-baseline]
+steps:
+  - {step_id: inspect-project, step_type: PROJECT_INSPECTION, title: 检查项目结构, depends_on: [], capability: AES_PROJECT_INSPECT, command: [aes, project, inspect]}
+  - {step_id: draft-dataset, step_type: ARTIFACT_WRITE, title: 起草评估数据集, depends_on: [inspect-project], capability: WRITE_FILES}
+  - {step_id: define-gates, step_type: INSTRUCTION, title: 定义门禁与指标, depends_on: [draft-dataset]}
+  - {step_id: approve-baseline, step_type: USER_APPROVAL, title: 批准评估基线写入, depends_on: [define-gates], approval_required: true, security_classification: HIGH}
+  - {step_id: dry-run-eval, step_type: RUNTIME_EVALUATION, title: 试运行评估, depends_on: [approve-baseline], capability: AES_RUNTIME_EVALUATE, command: [aes, evaluate, run]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 基线可重复执行, depends_on: [dry-run-eval]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 撤销基线写入, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: baseline-repeatable, description: 评估数据集可重复运行}
+failure_policy: stop
+rollback_policy: [remove-eval-files]
+evidence_requirements: [eval-run, dataset-hash]
+security_policy: {approval-for-write: true}
+context_budget: 6000

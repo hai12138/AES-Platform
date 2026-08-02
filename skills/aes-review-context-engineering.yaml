@@ -1,0 +1,26 @@
+skill_id: skill:aes-review-context-engineering
+version: 1.0.0
+name: aes-review-context-engineering
+title: 审查上下文工程
+description: 需要评估上下文窗口与截断设计时使用：识别上下文超限与语义反转风险；只读审查，不改代码。
+status: READY
+workflow_id: WF-AES-REVIEW-CONTEXT
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [审查上下文窗口, 审查上下文工程, review context engineering, 上下文窗口设计, 截断策略, 上下文窗口]
+  negative_intents: [审查工具, 审查安全, 审查 RAG]
+  explicit_invocation_names: [aes-review-context-engineering]
+  ambiguity_policy: clarify-scope
+  priority: 60
+invocation_policy: {explicit_only: false}
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY]
+optional_capabilities: []
+inputs: [project-path]
+outputs: [context-review]
+standard_dependencies: [AES-100-001]
+knowledge_dependencies: [KA-aab-context-window]
+scripts: []
+references: []
+assets: []
+security_policy: {read-only: true}
+context_budget: 4000

@@ -1,0 +1,26 @@
+skill_id: skill:aes-distill-project-experience
+version: 1.0.0
+name: aes-distill-project-experience
+title: 提炼项目经验
+description: 需要从真实审计/评估/改造证据提炼候选经验时使用：提取候选并关联规则与知识，写入 Review Queue；不直接创建稳定规则。
+status: READY
+workflow_id: WF-AES-DISTILL-EXPERIENCE
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [提炼可复用经验, 提炼经验, distill experience, 提炼项目经验, 总结项目经验, 项目经验]
+  negative_intents: [直接修改规范, 创建稳定规则, 修改 Skill]
+  explicit_invocation_names: [aes-distill-project-experience]
+  ambiguity_policy: require-evidence-ids
+  priority: 60
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_ASSURANCE_REPORT, AES_KNOWLEDGE_QUERY]
+optional_capabilities: [AES_CLI]
+inputs: [project-path, audit-id, evaluation-run-id]
+outputs: [experience-candidates]
+standard_dependencies: [AES-600-002]
+knowledge_dependencies: [KA-aab-model-governance]
+scripts: []
+references: []
+assets: []
+security_policy: {no-stable-rule-creation: true, no-skill-modification: true}
+context_budget: 6000

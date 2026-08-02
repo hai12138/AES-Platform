@@ -1,0 +1,32 @@
+workflow_id: WF-AES-REVIEW-OBSERVABILITY
+version: 1.0.0
+name: aes-review-observability
+title: 审查可观测性
+description: 审查日志、追踪与指标覆盖，识别关键链路缺失。
+purpose: 可观测性评审
+status: ACCEPTED
+category: review-observability
+applicable_profiles: [base-agent]
+applicable_project_states: [implemented]
+trigger_intents: [审查可观测性, review observability, 检查日志追踪]
+positive_trigger_examples: [审查日志与追踪覆盖, review observability setup]
+negative_trigger_examples: [审查安全, 审查 RAG]
+ambiguous_trigger_examples: [可观测性怎么样]
+inputs: [project-path]
+outputs: [observability-review]
+preconditions: [project path exists]
+required_capabilities: [READ_FILES, SEARCH_FILES]
+standard_dependencies: [AES-100-001]
+knowledge_dependencies: []
+steps:
+  - {step_id: read-observability, step_type: ARTIFACT_READ, title: 读取日志追踪配置, depends_on: [], capability: READ_FILES}
+  - {step_id: check-coverage, step_type: INSTRUCTION, title: 检查关键链路覆盖, depends_on: [read-observability]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 可观测性审查完成, depends_on: [check-coverage]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: observability-done, description: 输出覆盖缺口}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [config-snippets]
+security_policy: {read-only: true, no-secret-logging: true}
+context_budget: 4000

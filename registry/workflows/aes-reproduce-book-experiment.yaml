@@ -1,0 +1,35 @@
+workflow_id: WF-AES-REPRODUCE-EXPERIMENT
+version: 1.0.0
+name: aes-reproduce-book-experiment
+title: 复现书籍实验
+description: 查询实验注册表，区分声明/登记/准备/通过，检查 License，显示执行计划并请求审批，用 S5 Harness 与 Gate 判定。
+purpose: 安全复现书籍实验
+status: ACCEPTED
+category: experiment-reproduction
+applicable_profiles: [base-agent]
+applicable_project_states: [research]
+trigger_intents: [复现实验, reproduce experiment, 运行书籍实验]
+positive_trigger_examples: [复现第 4 章的记忆实验, reproduce the book experiment]
+negative_trigger_examples: [审计项目, 初始化项目]
+ambiguous_trigger_examples: [实验怎么复现]
+inputs: [experiment-id, snapshot]
+outputs: [execution-plan, run-result]
+preconditions: [experiment registered, license approved]
+required_capabilities: [AES_CLI, USER_APPROVAL, RUN_SAFE_COMMAND]
+standard_dependencies: [AES-700-001]
+knowledge_dependencies: [KA-aab-gate-evidence]
+steps:
+  - {step_id: query-registry, step_type: AES_CLI_COMMAND, title: 查询实验注册表, depends_on: [], capability: AES_CLI, command: [aes, experiment, inspect]}
+  - {step_id: check-license, step_type: INSTRUCTION, title: 检查许可证, depends_on: [query-registry]}
+  - {step_id: plan, step_type: AES_CLI_COMMAND, title: 显示执行计划, depends_on: [check-license], capability: AES_CLI, command: [aes, experiment, prepare]}
+  - {step_id: approve, step_type: USER_APPROVAL, title: 请求执行审批, depends_on: [plan], approval_required: true, security_classification: CRITICAL}
+  - {step_id: run, step_type: AES_CLI_COMMAND, title: 运行实验, depends_on: [approve], capability: RUN_SAFE_COMMAND, command: [aes, experiment, run]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 依据 Gate 判定而非退出码, depends_on: [run]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 清理实验环境, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: experiment-gate-pass, description: 全部阻断 Gate 通过且 Artifact 完整}
+failure_policy: stop
+rollback_policy: [cleanup-workspace]
+evidence_requirements: [run-record, gate-results, artifacts]
+security_policy: {approval-required: true, exit-code-not-pass: true}
+context_budget: 5000

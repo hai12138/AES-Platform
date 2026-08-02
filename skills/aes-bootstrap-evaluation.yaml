@@ -1,0 +1,26 @@
+skill_id: skill:aes-bootstrap-evaluation
+version: 1.0.0
+name: aes-bootstrap-evaluation
+title: 建立评估基线
+description: 需要为项目建立可重复评估基线时使用：创建评估数据集、测试入口与门禁并试运行；不用于单次评估。
+status: READY
+workflow_id: WF-AES-BOOTSTRAP-EVALUATION
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [建立评估基线, bootstrap evaluation, 创建评估数据集, 评估基线]
+  negative_intents: [运行一次评估, 审计项目, 初始化项目]
+  explicit_invocation_names: [aes-bootstrap-evaluation]
+  ambiguity_policy: clarify-project
+  priority: 45
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_CLI, AES_RUNTIME_EVALUATE, WRITE_FILES, USER_APPROVAL]
+optional_capabilities: []
+inputs: [project-path, profile]
+outputs: [evaluation-dataset, test-entry, gate-definition]
+standard_dependencies: [AES-700-001, AES-700-002]
+knowledge_dependencies: [KA-aab-gate-evidence, KA-aab-acceptance-baseline]
+scripts: []
+references: [finding-guide.md]
+assets: [evaluation-dataset.template]
+security_policy: {approval-for-write: true}
+context_budget: 6000

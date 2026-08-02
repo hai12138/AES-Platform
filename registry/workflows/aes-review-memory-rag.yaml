@@ -1,0 +1,33 @@
+workflow_id: WF-AES-REVIEW-MEMORY-RAG
+version: 1.0.0
+name: aes-review-memory-rag
+title: 审查记忆与 RAG
+description: 审查记忆组件、检索管线与引用完整性，识别无来源知识与污染风险。
+purpose: 记忆与 RAG 评审
+status: ACCEPTED
+category: review-memory-rag
+applicable_profiles: [rag-agent, conversational-agent]
+applicable_project_states: [implemented]
+trigger_intents: [审查 RAG, review rag, 检查记忆组件, review memory]
+positive_trigger_examples: [审查 RAG 引用与记忆设计, review the RAG pipeline]
+negative_trigger_examples: [审查部署配置, 审查性能]
+ambiguous_trigger_examples: [RAG 怎么样, how is the rag]
+inputs: [project-path]
+outputs: [memory-rag-review]
+preconditions: [project path exists, rag capability detected or requested]
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY, SEARCH_FILES]
+standard_dependencies: [AES-400-001]
+knowledge_dependencies: [KA-aab-traceability]
+steps:
+  - {step_id: read-rag-code, step_type: ARTIFACT_READ, title: 读取 RAG 与记忆代码, depends_on: [], capability: READ_FILES}
+  - {step_id: check-citations, step_type: INSTRUCTION, title: 检查引用与来源元数据, depends_on: [read-rag-code]}
+  - {step_id: check-pollution, step_type: INSTRUCTION, title: 检查未审核内容混入风险, depends_on: [check-citations]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: RAG 审查完成, depends_on: [check-pollution]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: rag-review-done, description: 输出引用与污染问题}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [retrieval-snippets, citation-checks]
+security_policy: {read-only: true, no-index-writes: true}
+context_budget: 6000

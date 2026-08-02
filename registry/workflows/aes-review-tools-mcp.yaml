@@ -1,0 +1,33 @@
+workflow_id: WF-AES-REVIEW-TOOLS-MCP
+version: 1.0.0
+name: aes-review-tools-mcp
+title: 审查工具与 MCP
+description: 审查工具定义、超时、Schema、写操作授权与 MCP 暴露面。
+purpose: 工具与 MCP 评审
+status: ACCEPTED
+category: review-tools-mcp
+applicable_profiles: [tool-agent, high-risk-agent]
+applicable_project_states: [implemented]
+trigger_intents: [审查工具, review tools, 检查 MCP, review mcp]
+positive_trigger_examples: [审查工具超时与 MCP 暴露, review tool definitions]
+negative_trigger_examples: [审查上下文设计, 审查记忆]
+ambiguous_trigger_examples: [工具写得怎么样, how are the tools]
+inputs: [project-path]
+outputs: [tools-mcp-review]
+preconditions: [project path exists]
+required_capabilities: [READ_FILES, SEARCH_FILES, AES_STANDARD_QUERY]
+standard_dependencies: [AES-500-001, AES-600-001]
+knowledge_dependencies: [KA-aab-tool-timeout, KA-aab-authorization]
+steps:
+  - {step_id: read-tools, step_type: ARTIFACT_READ, title: 读取工具与 MCP 配置, depends_on: [], capability: READ_FILES}
+  - {step_id: check-timeout, step_type: INSTRUCTION, title: 检查超时与 Schema, depends_on: [read-tools]}
+  - {step_id: check-writes, step_type: INSTRUCTION, title: 检查写操作授权, depends_on: [check-timeout]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 工具审查完成, depends_on: [check-writes]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: tools-review-done, description: 输出工具风险与建议}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [tool-snippets]
+security_policy: {read-only: true}
+context_budget: 6000

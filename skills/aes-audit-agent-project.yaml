@@ -1,0 +1,26 @@
+skill_id: skill:aes-audit-agent-project
+version: 1.0.0
+name: aes-audit-agent-project
+title: 审计 Agent 项目
+description: 评估已有 Agent 项目时使用：运行项目检查、Profile 解析、静态审计，授权时运行运行时评估，生成联合保证报告；绝不自行修改项目代码。
+status: READY
+workflow_id: WF-AES-AUDIT-PROJECT
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [审计这个, 审计项目, 检查项目合规, audit this, audit this project, run an audit, assess project quality, 项目质量]
+  negative_intents: [修 bug, 初始化项目, 改造项目, 部署]
+  explicit_invocation_names: [aes-audit-agent-project]
+  ambiguity_policy: clarify-project-path
+  priority: 20
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_PROJECT_INSPECT, AES_STATIC_VALIDATE, AES_ASSURANCE_REPORT]
+optional_capabilities: [AES_RUNTIME_EVALUATE, USER_APPROVAL]
+inputs: [project-path, profile]
+outputs: [inventory, static-audit, runtime-evaluation, assurance-report]
+standard_dependencies: [AES-100-001, AES-200-001, AES-500-001, AES-600-001, AES-700-001, AES-700-002]
+knowledge_dependencies: [KA-aab-gate-evidence]
+scripts: []
+references: [rule-index.md, finding-guide.md]
+assets: []
+security_policy: {read-only-project: true, runtime-requires-approval: true}
+context_budget: 8000

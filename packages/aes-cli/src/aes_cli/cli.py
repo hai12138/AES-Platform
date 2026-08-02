@@ -66,6 +66,10 @@ from aes_evaluation.runtime.sandbox import SandboxPolicy
 from aes_evaluation.service import EvaluationService
 from aes_evaluation.storage.repository import EvaluationRepository
 from aes_evaluation.model.enums import ExecutionMode
+from aes_workflows.service import WorkflowService
+from aes_workflows.storage.repository import WorkflowRepository
+from aes_skills.service import SkillService
+from aes_skills.storage.repository import SkillRepository
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -102,6 +106,10 @@ evaluate_dataset_app = typer.Typer(help="Evaluation datasets")
 evaluate_app.add_typer(evaluate_dataset_app, name="dataset")
 semantic_review_app = typer.Typer(help="Semantic Review (S9)")
 app.add_typer(semantic_review_app, name="semantic-review")
+workflow_app = typer.Typer(help="Workflow engine (S10)")
+app.add_typer(workflow_app, name="workflow")
+skills_app = typer.Typer(help="Canonical Skill Compiler (S10)")
+app.add_typer(skills_app, name="skills")
 
 
 def _runtime() -> RuntimeConfig:
@@ -283,6 +291,29 @@ def _evaluation_components():
     adapters.register(HttpRuntimeAdapter())
     service = EvaluationService(repository, adapter_registry=adapters)
     return handle, service, repository
+
+
+def _workflow_components():
+    handle = _open_storage(config := _runtime())
+    repository = WorkflowRepository(handle)
+    service = WorkflowService(repository)
+    return handle, service, repository
+
+
+def _skill_components():
+    handle = _open_storage(config := _runtime())
+    workflow_service = WorkflowService(WorkflowRepository(handle))
+    repository = SkillRepository(handle)
+    home = Path(str(config.get("aes_home") or default_aes_home()))
+    source_root = Path(__file__).resolve().parents[4] / "skills"
+    output_root = home / "skills-artifacts"
+    service = SkillService(
+        repository,
+        workflow_service,
+        output_root=output_root,
+        source_root=source_root,
+    )
+    return handle, service, repository, workflow_service
 
 
 def _resolve_evaluation_dataset(repository, value: str):
@@ -2223,6 +2254,236 @@ def _render_evaluation(run: dict, report_format: str) -> str:
     if report_format == "html":
         return render_evaluation_html(run)
     return render_evaluation_terminal(run)
+
+
+@workflow_app.command("list")
+def workflow_list(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit({"workflows": service.list()}, as_json)
+
+
+@workflow_app.command("inspect")
+def workflow_inspect(
+    workflow_id: str = typer.Argument(...),
+    version: str = typer.Option("", "--version"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, _service, repository = _workflow_components()
+        workflow = repository.get_workflow(workflow_id, version)
+        if workflow is None:
+            typer.echo(f"unknown workflow {workflow_id}", err=True)
+            raise typer.Exit(3)
+        _emit(workflow, as_json)
+
+
+@workflow_app.command("validate")
+def workflow_validate(
+    workflow_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.validate(workflow_id), as_json)
+
+
+@workflow_app.command("diff")
+def workflow_diff(
+    workflow_id: str = typer.Argument(...),
+    old_version: str = typer.Argument(...),
+    new_version: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.diff(workflow_id, old_version, new_version), as_json)
+
+
+@workflow_app.command("compile")
+def workflow_compile(
+    workflow_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.compile(workflow_id), as_json)
+
+
+@workflow_app.command("review")
+def workflow_review(
+    workflow_id: str = typer.Argument(...),
+    decision: str = typer.Option(..., "--decision", help="ACCEPT|REJECT"),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.review(workflow_id, decision=decision, reason=reason), as_json)
+
+
+@workflow_app.command("accept")
+def workflow_accept(
+    workflow_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.accept(workflow_id, reason=reason), as_json)
+
+
+@workflow_app.command("deprecate")
+def workflow_deprecate(
+    workflow_id: str = typer.Argument(...),
+    reason: str = typer.Option(..., "--reason"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.deprecate(workflow_id, reason=reason), as_json)
+
+
+@workflow_app.command("impact")
+def workflow_impact(
+    workflow_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository = _workflow_components()
+        _emit(service.impact(workflow_id), as_json)
+
+
+@skills_app.command("list")
+def skills_list(as_json: bool = typer.Option(False, "--json")) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit({"skills": service.list()}, as_json)
+
+
+@skills_app.command("inspect")
+def skills_inspect(
+    skill_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.inspect(skill_id), as_json)
+
+
+@skills_app.command("build")
+def skills_build(
+    skill_id: str = typer.Argument("", help="skill id (empty = all)"),
+    incremental: bool = typer.Option(True, "--incremental/--full-rebuild"),
+    full_rebuild: bool = typer.Option(False, "--full-rebuild"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        service.register_from_directory()
+        if skill_id:
+            results = {
+                skill_id: service.build(
+                    skill_id, incremental=incremental, full_rebuild=full_rebuild
+                )
+            }
+        else:
+            results = {}
+            for item in service.list():
+                results[item["skill_id"]] = service.build(
+                    item["skill_id"],
+                    incremental=incremental,
+                    full_rebuild=full_rebuild,
+                )
+        _emit({"skills": results}, as_json)
+
+
+@skills_app.command("validate")
+def skills_validate(
+    skill_id: str = typer.Argument(""),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        service.register_from_directory()
+        _emit(service.validate(skill_id), as_json)
+
+
+@skills_app.command("package")
+def skills_package(
+    skill_id: str = typer.Argument(...),
+    target: str = typer.Option("", "--target"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.package(skill_id, target=target or None), as_json)
+
+
+@skills_app.command("diff")
+def skills_diff(
+    skill_id: str = typer.Argument(...),
+    old_build: str = typer.Argument(...),
+    new_build: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.diff(skill_id, old_build, new_build), as_json)
+
+
+@skills_app.command("release")
+def skills_release(
+    skill_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.release(skill_id), as_json)
+
+
+@skills_app.command("impact")
+def skills_impact(
+    skill_id: str = typer.Argument(...),
+    change_type: str = typer.Option("rule-update", "--change-type"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.impact(skill_id, change_type=change_type), as_json)
+
+
+@skills_app.command("test")
+def skills_test(
+    skill_id: str = typer.Argument(""),
+    dataset: str = typer.Option("", "--dataset"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        service.register_from_directory()
+        _emit(service.test(skill_id, dataset_path=dataset or None), as_json)
+
+
+@skills_app.command("compare")
+def skills_compare(
+    skill_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        service.register_from_directory()
+        _emit(service.compare(skill_id), as_json)
+
+
+@skills_app.command("report")
+def skills_report(
+    eval_run_id: str = typer.Argument(...),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    with _errors():
+        _handle, service, _repository, _workflow_service = _skill_components()
+        _emit(service.report(eval_run_id), as_json)
 
 
 if __name__ == "__main__":

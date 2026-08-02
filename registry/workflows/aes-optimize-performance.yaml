@@ -1,0 +1,34 @@
+workflow_id: WF-AES-OPTIMIZE-PERFORMANCE
+version: 1.0.0
+name: aes-optimize-performance
+title: 优化性能
+description: 基于运行时评估的性能指标定位瓶颈，提出有预算约束的优化建议。
+purpose: 性能优化评审
+status: ACCEPTED
+category: optimize-performance
+applicable_profiles: [base-agent, tool-agent]
+applicable_project_states: [implemented]
+trigger_intents: [优化性能, optimize performance, 太慢了, too slow]
+positive_trigger_examples: [优化 Agent 响应性能, the agent is too slow]
+negative_trigger_examples: [审查安全, 初始化项目]
+ambiguous_trigger_examples: [性能问题怎么排查]
+inputs: [project-path, performance-goal]
+outputs: [performance-review, optimization-plan]
+preconditions: [project path exists, runtime evaluation possible]
+required_capabilities: [AES_RUNTIME_EVALUATE, AES_KNOWLEDGE_QUERY, USER_APPROVAL]
+standard_dependencies: [AES-700-001]
+knowledge_dependencies: []
+steps:
+  - {step_id: evaluate-perf, step_type: RUNTIME_EVALUATION, title: 运行性能评估, depends_on: [], capability: AES_RUNTIME_EVALUATE, command: [aes, evaluate, run]}
+  - {step_id: analyze-metrics, step_type: INSTRUCTION, title: 分析延迟与成本指标, depends_on: [evaluate-perf]}
+  - {step_id: draft-optimization, step_type: ARTIFACT_WRITE, title: 起草优化计划, depends_on: [analyze-metrics], capability: WRITE_FILES}
+  - {step_id: approve-plan, step_type: USER_APPROVAL, title: 批准优化计划, depends_on: [draft-optimization], approval_required: true, security_classification: HIGH}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 优化计划有预算约束, depends_on: [approve-plan]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃未批准计划, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: perf-plan-budgeted, description: 优化计划绑定性能预算}
+failure_policy: stop
+rollback_policy: [discard-plan]
+evidence_requirements: [perf-metrics]
+security_policy: {no-automatic-optimization: true}
+context_budget: 5000

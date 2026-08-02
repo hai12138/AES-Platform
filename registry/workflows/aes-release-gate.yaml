@@ -1,0 +1,35 @@
+workflow_id: WF-AES-RELEASE-GATE
+version: 1.0.0
+name: aes-release-gate
+title: 发布门禁
+description: 解析锁定标准，运行静态审计与适用运行时评估，检查 MUST/安全/Coverage/未执行 Case，输出 ALLOW/BLOCK/REVIEW_REQUIRED。
+purpose: 发布决策门禁
+status: ACCEPTED
+category: release-gate
+applicable_profiles: [base-agent, coding-agent, high-risk-agent]
+applicable_project_states: [pre-release]
+trigger_intents: [发布门禁, release gate, 可以发布吗, can we release]
+positive_trigger_examples: [检查发布门禁, run the release gate]
+negative_trigger_examples: [审查架构, 初始化项目]
+ambiguous_trigger_examples: [发布条件是什么]
+inputs: [project-path, target-release]
+outputs: [gate-decision]
+preconditions: [project path exists, aes.lock present]
+required_capabilities: [AES_STATIC_VALIDATE, AES_RUNTIME_EVALUATE, AES_ASSURANCE_REPORT, USER_APPROVAL]
+standard_dependencies: [AES-700-001, AES-700-002, AES-600-001]
+knowledge_dependencies: [KA-aab-gate-evidence]
+steps:
+  - {step_id: resolve-lock, step_type: STANDARD_QUERY, title: 解析锁定标准, depends_on: [], capability: AES_STANDARD_QUERY}
+  - {step_id: static-audit, step_type: STATIC_VALIDATION, title: 静态审计, depends_on: [resolve-lock], capability: AES_STATIC_VALIDATE, command: [aes, validate]}
+  - {step_id: runtime-eval, step_type: RUNTIME_EVALUATION, title: 运行时评估, depends_on: [static-audit], capability: AES_RUNTIME_EVALUATE, command: [aes, evaluate, run]}
+  - {step_id: approve-eval, step_type: USER_APPROVAL, title: 批准运行时评估, depends_on: [runtime-eval], approval_required: true, security_classification: HIGH}
+  - {step_id: decide, step_type: ASSURANCE_CHECK, title: 判定 ALLOW/BLOCK/REVIEW_REQUIRED, depends_on: [approve-eval], capability: AES_ASSURANCE_REPORT}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 阻断项不得被总分掩盖, depends_on: [decide]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 门禁失败阻止发布, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: gate-decision-made, description: 输出 ALLOW/BLOCK/REVIEW_REQUIRED 且阻断项显式}
+failure_policy: block
+rollback_policy: [no-publish]
+evidence_requirements: [static-findings, runtime-findings, coverage]
+security_policy: {no-overall-score-masking: true}
+context_budget: 6000

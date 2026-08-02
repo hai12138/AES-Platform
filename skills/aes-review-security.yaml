@@ -1,0 +1,26 @@
+skill_id: skill:aes-review-security
+version: 1.0.0
+name: aes-review-security
+title: 安全审查
+description: 需要评估项目安全风险时使用：运行安全静态检查并复核 Secret、路径、Shell、授权与注入风险；安全结论只基于确定性证据。
+status: READY
+workflow_id: WF-AES-REVIEW-SECURITY
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [安全审查, 审查项目安全, 项目安全性, security review, 检查安全风险, 安全性]
+  negative_intents: [审查架构, 初始化项目, 审查性能]
+  explicit_invocation_names: [aes-review-security]
+  ambiguity_policy: clarify-scope
+  priority: 10
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_STATIC_VALIDATE, SEARCH_FILES]
+optional_capabilities: []
+inputs: [project-path]
+outputs: [security-review]
+standard_dependencies: [AES-600-001]
+knowledge_dependencies: [KA-aab-authorization]
+scripts: []
+references: [finding-guide.md]
+assets: []
+security_policy: {no-secret-logging: true, no-auto-fix: true}
+context_budget: 5000

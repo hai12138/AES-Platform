@@ -1,0 +1,11 @@
+dataset_id: DS-TEMPLATE
+version: 1.0.0
+title: 模板评估数据集
+description: 替换为项目真实场景
+cases:
+  - case_id: example
+    category: SINGLE_TURN
+    input: hello
+    expected_output: hello
+    gates:
+      - {gate_id: g1, metric_id: "score:exact_match", type: THRESHOLD, operator: ">=", expected: 1}

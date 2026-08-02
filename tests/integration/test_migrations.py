@@ -28,7 +28,7 @@ def test_upgrade_creates_tables_and_version(tmp_path: Path) -> None:
             text("SELECT value FROM storage_metadata WHERE key = 'schema_version'")
         ).scalar_one()
     assert int(version) == STORAGE_SCHEMA_VERSION
-    assert current_revision(url) == "0009"
+    assert current_revision(url) == "0010"
     engine.dispose()
 
 
@@ -36,7 +36,7 @@ def test_upgrade_is_idempotent(tmp_path: Path) -> None:
     url = build_sqlite_url(tmp_path / "mig.sqlite3")
     upgrade_to_head(url)
     upgrade_to_head(url)
-    assert current_revision(url) == "0009"
+    assert current_revision(url) == "0010"
 
 
 def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
@@ -50,7 +50,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     assert not inspector.has_table("system_config")
     engine.dispose()
     upgrade_to_head(url)
-    assert current_revision(url) == "0009"
+    assert current_revision(url) == "0010"
     engine = create_engine(url)
     inspector = inspect(engine)
     assert inspector.has_table("storage_metadata")
@@ -91,7 +91,7 @@ def test_upgrade_backs_up_existing_database_before_migration(tmp_path: Path) -> 
     finally:
         restored.close()
     assert row is not None and row[0] == "me"
-    assert current_revision(url) == "0009"
+    assert current_revision(url) == "0010"
 
 
 def test_upgrade_blocks_when_pre_migration_backup_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,5 +114,5 @@ def test_fresh_database_upgrade_needs_no_backup(tmp_path: Path) -> None:
     """A brand-new database has no pre-migration state to protect."""
     url = build_sqlite_url(tmp_path / "fresh.sqlite3")
     upgrade_to_head(url, backup=True)
-    assert current_revision(url) == "0009"
+    assert current_revision(url) == "0010"
     assert not (tmp_path / "backups").exists() or not list((tmp_path / "backups").glob("*.sqlite3"))

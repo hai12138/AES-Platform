@@ -1,0 +1,37 @@
+workflow_id: WF-AES-AUDIT-PROJECT
+version: 1.0.0
+name: aes-audit-agent-project
+title: 审计 Agent 项目
+description: 运行项目检查、Profile 解析、静态审计，授权时运行运行时评估，生成联合保证报告；不自行修改代码。
+purpose: 生成可追溯的项目质量证据
+status: ACCEPTED
+category: project-audit
+applicable_profiles: [base-agent, tool-agent, coding-agent, high-risk-agent]
+applicable_project_states: [implemented, maintained]
+trigger_intents: [审计项目, 检查项目合规, audit this project, assess project quality]
+positive_trigger_examples: [审计这个 Agent 项目, run an audit on the project]
+negative_trigger_examples: [帮我修这个 bug, 初始化新项目, fix this issue]
+ambiguous_trigger_examples: [项目怎么样, how is the project]
+inputs: [project-path, profile]
+outputs: [inventory, static-audit, runtime-evaluation, assurance-report]
+preconditions: [project path exists, AES CLI available]
+required_capabilities: [AES_PROJECT_INSPECT, AES_STATIC_VALIDATE, AES_ASSURANCE_REPORT]
+optional_capabilities: [AES_RUNTIME_EVALUATE, USER_APPROVAL]
+standard_dependencies: [AES-100-001, AES-200-001, AES-500-001, AES-600-001, AES-700-001, AES-700-002]
+knowledge_dependencies: [KA-aab-gate-evidence]
+steps:
+  - {step_id: inspect, step_type: PROJECT_INSPECTION, title: 运行项目检查, depends_on: [], capability: AES_PROJECT_INSPECT, command: [aes, project, inspect]}
+  - {step_id: resolve-profile, step_type: STANDARD_QUERY, title: 解析 Profile 与标准, depends_on: [inspect], capability: AES_STANDARD_QUERY}
+  - {step_id: static-audit, step_type: STATIC_VALIDATION, title: 运行静态审计, depends_on: [resolve-profile], capability: AES_STATIC_VALIDATE, command: [aes, validate]}
+  - {step_id: optional-runtime, step_type: RUNTIME_EVALUATION, title: 授权时运行运行时评估, depends_on: [static-audit], capability: AES_RUNTIME_EVALUATE, command: [aes, evaluate, run]}
+  - {step_id: approve-runtime, step_type: USER_APPROVAL, title: 批准运行时评估, depends_on: [optional-runtime], condition: runtime-required, approval_required: true, security_classification: HIGH}
+  - {step_id: assurance, step_type: ASSURANCE_CHECK, title: 生成联合保证报告, depends_on: [optional-runtime, approve-runtime], capability: AES_ASSURANCE_REPORT, command: [aes, assurance]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 报告完整且证据可追溯, depends_on: [assurance]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 无代码修改回滚, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: audit-report-complete, description: 联合报告生成且证据可追溯}
+failure_policy: report-without-code-changes
+rollback_policy: [no-code-changes]
+evidence_requirements: [inventory, static-findings, runtime-findings, assurance-report]
+security_policy: {read-only-project: true, runtime-requires-approval: true}
+context_budget: 8000

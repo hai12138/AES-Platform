@@ -1,0 +1,32 @@
+workflow_id: WF-AES-REVIEW-MULTI-AGENT
+version: 1.0.0
+name: aes-review-multi-agent
+title: 审查多 Agent 协作
+description: 审查多 Agent 拓扑、分工、状态共享与冲突处理。
+purpose: 多 Agent 评审
+status: ACCEPTED
+category: review-multi-agent
+applicable_profiles: [multi-agent]
+applicable_project_states: [implemented]
+trigger_intents: [审查多 Agent, review multi-agent, 检查 Agent 协作]
+positive_trigger_examples: [审查多 Agent 分工与状态共享, review the multi-agent design]
+negative_trigger_examples: [审查单 Agent 架构, 审查 RAG]
+ambiguous_trigger_examples: [多 Agent 设计怎么样]
+inputs: [project-path]
+outputs: [multi-agent-review]
+preconditions: [project path exists]
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY]
+standard_dependencies: [AES-200-001, AES-1200-001]
+knowledge_dependencies: []
+steps:
+  - {step_id: read-topology, step_type: ARTIFACT_READ, title: 读取拓扑与协作代码, depends_on: [], capability: READ_FILES}
+  - {step_id: check-state-sharing, step_type: INSTRUCTION, title: 检查状态共享与冲突, depends_on: [read-topology]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 多 Agent 审查完成, depends_on: [check-state-sharing]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: multi-agent-done, description: 输出协作风险}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [topology-snippets]
+security_policy: {read-only: true}
+context_budget: 5000

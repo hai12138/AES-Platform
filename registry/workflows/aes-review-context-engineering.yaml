@@ -1,0 +1,32 @@
+workflow_id: WF-AES-REVIEW-CONTEXT
+version: 1.0.0
+name: aes-review-context-engineering
+title: 审查上下文工程
+description: 审查上下文窗口、截断与渐进式披露设计，识别上下文超限与语义反转风险。
+purpose: 上下文工程评审
+status: ACCEPTED
+category: review-context
+applicable_profiles: [base-agent, conversational-agent]
+applicable_project_states: [implemented]
+trigger_intents: [审查上下文工程, review context engineering, 检查上下文窗口设计]
+positive_trigger_examples: [审查上下文窗口与截断策略, review context design]
+negative_trigger_examples: [审查工具权限, 审查安全]
+ambiguous_trigger_examples: [上下文怎么设计, context design]
+inputs: [project-path]
+outputs: [context-review]
+preconditions: [project path exists]
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY]
+standard_dependencies: [AES-100-001]
+knowledge_dependencies: [KA-aab-context-window]
+steps:
+  - {step_id: read-context-code, step_type: ARTIFACT_READ, title: 读取上下文相关代码, depends_on: [], capability: READ_FILES}
+  - {step_id: analyze-budget, step_type: INSTRUCTION, title: 分析上下文预算与截断, depends_on: [read-context-code]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 上下文审查完成, depends_on: [analyze-budget]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: context-review-done, description: 输出上下文问题与建议}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [context-snippets]
+security_policy: {read-only: true}
+context_budget: 4000

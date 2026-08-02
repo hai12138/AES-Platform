@@ -1,0 +1,38 @@
+workflow_id: WF-AES-MIGRATE-PROJECT
+version: 1.0.0
+name: aes-migrate-agent-project
+title: 改造 Agent 项目
+description: 先建立基线，生成差距矩阵与依赖排序的改造阶段，逐阶段测试，支持回滚；不一次性自动修改全部问题。
+purpose: 分阶段、可回滚的项目改造
+status: ACCEPTED
+category: project-migration
+applicable_profiles: [base-agent, coding-agent]
+applicable_project_states: [implemented, non-compliant]
+trigger_intents: [改造项目, migrate project, 修复合规问题]
+positive_trigger_examples: [把项目改造为符合 AES 标准, migrate the project to compliance]
+negative_trigger_examples: [只审计, 只评估, just audit it]
+ambiguous_trigger_examples: [项目改造怎么做]
+inputs: [project-path, target-standard]
+outputs: [baseline, gap-matrix, migration-phases, before-after-comparison]
+preconditions: [project path exists, git repo or worktree capability]
+required_capabilities: [AES_PROJECT_INSPECT, AES_STATIC_VALIDATE, AES_RUNTIME_EVALUATE, GIT_WRITE, ISOLATED_WORKTREE, USER_APPROVAL, RUN_TESTS]
+standard_dependencies: [AES-100-001, AES-200-001, AES-500-001, AES-600-001, AES-700-001, AES-700-002]
+knowledge_dependencies: [KA-aab-config-backup, KA-aab-gate-evidence]
+steps:
+  - {step_id: baseline, step_type: PROJECT_INSPECTION, title: 建立改造前基线, depends_on: [], capability: AES_PROJECT_INSPECT, command: [aes, project, inspect]}
+  - {step_id: static-baseline, step_type: STATIC_VALIDATION, title: 静态审计基线, depends_on: [baseline], capability: AES_STATIC_VALIDATE, command: [aes, validate]}
+  - {step_id: gap-matrix, step_type: ARTIFACT_WRITE, title: 生成差距矩阵, depends_on: [static-baseline], capability: WRITE_FILES}
+  - {step_id: plan-phases, step_type: INSTRUCTION, title: 依赖排序改造阶段, depends_on: [gap-matrix]}
+  - {step_id: approve-phases, step_type: USER_APPROVAL, title: 批准改造阶段, depends_on: [plan-phases], approval_required: true, security_classification: HIGH}
+  - {step_id: worktree, step_type: GIT_OPERATION, title: 创建隔离分支或 Worktree, depends_on: [approve-phases], capability: ISOLATED_WORKTREE}
+  - {step_id: per-phase, step_type: BOUNDED_LOOP, title: 逐阶段改造与测试, depends_on: [worktree], max_iterations: 12, capability: RUN_TESTS}
+  - {step_id: before-after, step_type: ASSURANCE_CHECK, title: 对比改造前后, depends_on: [per-phase], capability: AES_ASSURANCE_REPORT, command: [aes, assurance]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 每阶段测试通过且可回滚, depends_on: [before-after]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 回滚到基线, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: migration-tested, description: 全部阶段测试通过且业务测试无退化}
+failure_policy: rollback-per-phase
+rollback_policy: [abort-worktree, restore-baseline]
+evidence_requirements: [baseline, gap-matrix, before-after-comparison]
+security_policy: {worktree-only: true, per-phase-approval: true}
+context_budget: 10000

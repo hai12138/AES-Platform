@@ -1,0 +1,26 @@
+skill_id: skill:aes-optimize-performance
+version: 1.0.0
+name: aes-optimize-performance
+title: 优化性能
+description: 需要基于数据优化响应性能时使用：运行性能评估、分析延迟成本指标并起草有预算约束的优化计划；不自动改代码。
+status: READY
+workflow_id: WF-AES-OPTIMIZE-PERFORMANCE
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [优化性能, 优化 Agent, 响应性能, optimize performance, 太慢了, too slow, 性能优化]
+  negative_intents: [审查安全, 初始化项目, 审查架构]
+  explicit_invocation_names: [aes-optimize-performance]
+  ambiguity_policy: clarify-goal
+  priority: 65
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_RUNTIME_EVALUATE, AES_KNOWLEDGE_QUERY, USER_APPROVAL]
+optional_capabilities: [WRITE_FILES]
+inputs: [project-path, performance-goal]
+outputs: [performance-review, optimization-plan]
+standard_dependencies: [AES-700-001]
+knowledge_dependencies: []
+scripts: []
+references: []
+assets: []
+security_policy: {no-automatic-optimization: true}
+context_budget: 5000

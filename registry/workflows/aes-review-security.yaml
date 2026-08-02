@@ -1,0 +1,32 @@
+workflow_id: WF-AES-REVIEW-SECURITY
+version: 1.0.0
+name: aes-review-security
+title: 安全审查
+description: 检查 Secret、路径、Shell、授权与 Prompt 注入风险，安全结论不得被语义意见覆盖。
+purpose: 安全评审
+status: ACCEPTED
+category: review-security
+applicable_profiles: [base-agent, high-risk-agent]
+applicable_project_states: [implemented]
+trigger_intents: [安全审查, security review, 检查安全风险]
+positive_trigger_examples: [审查项目安全性, run a security review]
+negative_trigger_examples: [审查架构, 初始化项目]
+ambiguous_trigger_examples: [安全吗, is it secure]
+inputs: [project-path]
+outputs: [security-review]
+preconditions: [project path exists]
+required_capabilities: [AES_STATIC_VALIDATE, SEARCH_FILES]
+standard_dependencies: [AES-600-001]
+knowledge_dependencies: [KA-aab-authorization]
+steps:
+  - {step_id: static-security, step_type: STATIC_VALIDATION, title: 运行安全静态检查, depends_on: [], capability: AES_STATIC_VALIDATE, command: [aes, validate]}
+  - {step_id: review-findings, step_type: INSTRUCTION, title: 复核安全 Finding, depends_on: [static-security]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 安全结论基于确定性证据, depends_on: [review-findings]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃未完成审查, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: security-review-evidenced, description: 安全结论都有确定性证据或 REVIEW_REQUIRED}
+failure_policy: stop
+rollback_policy: [no-op]
+evidence_requirements: [static-findings]
+security_policy: {no-secret-logging: true, no-auto-fix: true}
+context_budget: 5000

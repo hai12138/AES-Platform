@@ -1,0 +1,26 @@
+skill_id: skill:aes-review-memory-rag
+version: 1.0.0
+name: aes-review-memory-rag
+title: 审查记忆与 RAG
+description: 需要评估记忆组件与 RAG 管线时使用：检查检索引用完整性、来源元数据与污染风险；只读审查。
+status: READY
+workflow_id: WF-AES-REVIEW-MEMORY-RAG
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [审查 RAG, review rag, 检查记忆组件, review memory, RAG 引用]
+  negative_intents: [审查架构, 审查部署, 初始化项目]
+  explicit_invocation_names: [aes-review-memory-rag]
+  ambiguity_policy: clarify-scope
+  priority: 55
+invocation_policy: {explicit_only: false}
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY, SEARCH_FILES]
+optional_capabilities: []
+inputs: [project-path]
+outputs: [memory-rag-review]
+standard_dependencies: [AES-400-001]
+knowledge_dependencies: [KA-aab-traceability]
+scripts: []
+references: [finding-guide.md]
+assets: []
+security_policy: {read-only: true, no-index-writes: true}
+context_budget: 6000

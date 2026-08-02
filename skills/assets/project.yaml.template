@@ -1,0 +1,5 @@
+project_id: placeholder-project-id
+profiles: [base-agent]
+exclude_paths: []
+scan_limits: {}
+report: {}

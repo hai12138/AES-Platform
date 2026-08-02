@@ -1,0 +1,26 @@
+skill_id: skill:aes-plan-agent-project
+version: 1.0.0
+name: aes-plan-agent-project
+title: 规划 Agent 项目
+description: 在实现前制定架构与实施计划时使用：收集约束、查询知识与规则、起草计划并确认技术选型；不要在执行阶段使用，也不要直接写代码。
+status: READY
+workflow_id: WF-AES-PLAN-PROJECT
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [先规划, 规划项目, 规划, 制定实现计划, plan the project, architecture plan, 项目方案]
+  negative_intents: [直接写代码, 开始实现, 审计, 初始化项目]
+  explicit_invocation_names: [aes-plan-agent-project]
+  ambiguity_policy: clarify-scope
+  priority: 40
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_KNOWLEDGE_QUERY, AES_STANDARD_QUERY, USER_APPROVAL, CONTEXT_LOADING]
+optional_capabilities: [STRUCTURED_OUTPUT]
+inputs: [project-goal, constraints]
+outputs: [architecture-plan, task-breakdown]
+standard_dependencies: [AES-200-001, AES-500-001, AES-600-001]
+knowledge_dependencies: []
+scripts: []
+references: []
+assets: []
+security_policy: {no-code-changes: true, no-framework-assumption: true}
+context_budget: 5000

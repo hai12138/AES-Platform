@@ -1,0 +1,34 @@
+workflow_id: WF-AES-DISTILL-EXPERIENCE
+version: 1.0.0
+name: aes-distill-project-experience
+title: 提炼项目经验
+description: 读取真实 Audit/Evaluation/改造证据，提取候选经验并关联规则与知识，写入 Review Queue；不直接创建 Stable Rule。
+purpose: 从项目证据提炼候选经验
+status: ACCEPTED
+category: experience-distillation
+applicable_profiles: [base-agent]
+applicable_project_states: [post-migration, maintained]
+trigger_intents: [提炼经验, distill experience, 总结项目经验]
+positive_trigger_examples: [从这个项目提炼可复用经验, distill lessons from this project]
+negative_trigger_examples: [直接修改规范, 创建稳定规则]
+ambiguous_trigger_examples: [项目经验有什么]
+inputs: [project-path, audit-id, evaluation-run-id]
+outputs: [experience-candidates]
+preconditions: [audit or evaluation evidence exists]
+required_capabilities: [AES_ASSURANCE_REPORT, AES_KNOWLEDGE_QUERY]
+standard_dependencies: [AES-600-002]
+knowledge_dependencies: [KA-aab-model-governance]
+steps:
+  - {step_id: read-evidence, step_type: ASSURANCE_CHECK, title: 读取审计与评估证据, depends_on: [], capability: AES_ASSURANCE_REPORT, command: [aes, assurance]}
+  - {step_id: extract-candidates, step_type: INSTRUCTION, title: 提取候选经验并标证据等级, depends_on: [read-evidence]}
+  - {step_id: link-rules, step_type: STANDARD_QUERY, title: 关联规则与知识, depends_on: [extract-candidates], capability: AES_STANDARD_QUERY}
+  - {step_id: enqueue-review, step_type: AES_CLI_COMMAND, title: 写入 Review Queue, depends_on: [link-rules], capability: AES_CLI, command: [aes, knowledge, build]}
+  - {step_id: gate, step_type: COMPLETION_GATE, title: 候选不直接成为稳定规则, depends_on: [enqueue-review]}
+  - {step_id: rollback, step_type: ROLLBACK, title: 丢弃候选, depends_on: [gate], condition: failure}
+completion_gates:
+  - {gate_id: candidates-queued, description: 候选经验进入 Review Queue 且未晋升}
+failure_policy: stop
+rollback_policy: [no-rule-changes]
+evidence_requirements: [evidence-refs, review-queue-record]
+security_policy: {no-stable-rule-creation: true, no-skill-modification: true}
+context_budget: 6000

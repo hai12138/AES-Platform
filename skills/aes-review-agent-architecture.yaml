@@ -1,0 +1,26 @@
+skill_id: skill:aes-review-agent-architecture
+version: 1.0.0
+name: aes-review-agent-architecture
+title: 审查 Agent 架构
+description: 需要架构级评审时使用：识别 Agent 循环、拓扑与状态管理设计问题，每条结论带规则或知识引用；不做代码修改。
+status: READY
+workflow_id: WF-AES-REVIEW-ARCHITECTURE
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [审查这个项目的 Agent 架构, 审查架构, review the architecture, 检查 Agent 拓扑, 架构评审, Agent 架构]
+  negative_intents: [运行测试, 部署, 初始化项目, 安全审查]
+  explicit_invocation_names: [aes-review-agent-architecture]
+  ambiguity_policy: clarify-scope
+  priority: 50
+invocation_policy: {explicit_only: false}
+required_capabilities: [READ_FILES, AES_KNOWLEDGE_QUERY, AES_STANDARD_QUERY]
+optional_capabilities: [SEARCH_FILES]
+inputs: [project-path]
+outputs: [architecture-review]
+standard_dependencies: [AES-200-001]
+knowledge_dependencies: [KA-aab-agent-loop]
+scripts: []
+references: [rule-index.md]
+assets: []
+security_policy: {read-only: true, no-code-changes: true}
+context_budget: 6000

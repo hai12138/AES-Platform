@@ -1,0 +1,26 @@
+skill_id: skill:aes-review-observability
+version: 1.0.0
+name: aes-review-observability
+title: 审查可观测性
+description: 需要评估日志、追踪与指标覆盖时使用：识别关键链路可观测性缺口；只读审查。
+status: READY
+workflow_id: WF-AES-REVIEW-OBSERVABILITY
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [审查可观测性, 审查日志, review observability, 日志追踪, 指标覆盖]
+  negative_intents: [审查安全, 审查 RAG, 初始化项目]
+  explicit_invocation_names: [aes-review-observability]
+  ambiguity_policy: clarify-scope
+  priority: 70
+invocation_policy: {explicit_only: false}
+required_capabilities: [READ_FILES, SEARCH_FILES]
+optional_capabilities: []
+inputs: [project-path]
+outputs: [observability-review]
+standard_dependencies: [AES-100-001]
+knowledge_dependencies: []
+scripts: []
+references: []
+assets: []
+security_policy: {read-only: true, no-secret-logging: true}
+context_budget: 4000

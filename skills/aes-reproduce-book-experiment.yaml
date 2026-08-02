@@ -1,0 +1,26 @@
+skill_id: skill:aes-reproduce-book-experiment
+version: 1.0.0
+name: aes-reproduce-book-experiment
+title: 复现书籍实验
+description: 需要复现书籍中的实验时使用：查询注册表、检查 License、显示执行计划并请求审批，依据 Gate 判定而非退出码。
+status: READY
+workflow_id: WF-AES-REPRODUCE-EXPERIMENT
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [复现实验, reproduce experiment, 运行书籍实验, 复现第]
+  negative_intents: [审计项目, 初始化项目, 运行测试]
+  explicit_invocation_names: [aes-reproduce-book-experiment]
+  ambiguity_policy: require-experiment-id
+  priority: 20
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_CLI, USER_APPROVAL, RUN_SAFE_COMMAND]
+optional_capabilities: []
+inputs: [experiment-id, snapshot]
+outputs: [execution-plan, run-result]
+standard_dependencies: [AES-700-001]
+knowledge_dependencies: [KA-aab-gate-evidence]
+scripts: []
+references: [finding-guide.md]
+assets: []
+security_policy: {approval-required: true, exit-code-not-pass: true}
+context_budget: 5000

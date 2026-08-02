@@ -1,0 +1,26 @@
+skill_id: skill:aes-init-agent-project
+version: 1.0.0
+name: aes-init-agent-project
+title: 初始化 Agent 项目
+description: 创建新的 Agent 项目时使用：解析 Profile 与标准快照、生成设计计划与基础配置、建立评估基线并以静态验证通过为完成条件；不要用于审查或改造现有项目。
+status: READY
+workflow_id: WF-AES-INIT-PROJECT
+workflow_version: 1.0.0
+trigger_policy:
+  positive_intents: [初始化一个新的, 初始化项目, 创建 Agent 项目, 创建新的, init agent project, init a new, start a new agent project, 新建 Agent]
+  negative_intents: [审查现有项目, 审计项目, 改造项目, 修复 bug]
+  explicit_invocation_names: [aes-init-agent-project]
+  ambiguity_policy: clarify-project-goal
+  priority: 30
+invocation_policy: {explicit_only: false}
+required_capabilities: [AES_CLI, AES_STANDARD_QUERY, AES_PROJECT_INSPECT, AES_STATIC_VALIDATE, USER_APPROVAL, WRITE_FILES]
+optional_capabilities: [AES_KNOWLEDGE_QUERY]
+inputs: [project-path, goal]
+outputs: [design-plan, project-config, evaluation-baseline]
+standard_dependencies: [AES-100-001, AES-700-002]
+knowledge_dependencies: [KA-aab-config-backup]
+scripts: []
+references: [rule-index.md]
+assets: [project.yaml.template]
+security_policy: {write-scope: project-only, approval-for-scaffold: true, no-network: true}
+context_budget: 6000
