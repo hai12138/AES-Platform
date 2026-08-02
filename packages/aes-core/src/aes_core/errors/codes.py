@@ -65,6 +65,10 @@ class ErrorCode(str, Enum):
     LICENSE_UNKNOWN = "license.unknown"
     EXTERNAL_REF_INVALID = "external.invalid"
     DIFF_FAILED = "diff.failed"
+    COMPILE_FAILED = "compile.failed"
+    COMPILE_LIMIT = "compile.limit"
+    COMPILE_NOT_FOUND = "compile.not_found"
+    COMPILE_INVALID = "compile.invalid"
     OP_NOT_ALLOWED = "operation.not_allowed"
     REVIEW_REQUIRED = "review.required"
     INTERNAL = "internal.error"
@@ -113,6 +117,10 @@ _CATEGORY_BY_CODE: dict[ErrorCode, ErrorCategory] = {
     ErrorCode.LICENSE_UNKNOWN: ErrorCategory.SOURCE,
     ErrorCode.EXTERNAL_REF_INVALID: ErrorCategory.SOURCE,
     ErrorCode.DIFF_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.COMPILE_FAILED: ErrorCategory.SOURCE,
+    ErrorCode.COMPILE_LIMIT: ErrorCategory.SOURCE,
+    ErrorCode.COMPILE_NOT_FOUND: ErrorCategory.SOURCE,
+    ErrorCode.COMPILE_INVALID: ErrorCategory.SOURCE,
     ErrorCode.OP_NOT_ALLOWED: ErrorCategory.OPERATION,
     ErrorCode.REVIEW_REQUIRED: ErrorCategory.REVIEW,
     ErrorCode.INTERNAL: ErrorCategory.INTERNAL,

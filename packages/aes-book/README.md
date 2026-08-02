@@ -17,3 +17,20 @@ Book Kernel：`ai-agent-book` 镜像、快照、Markdown AST 编译、Source Blo
   不执行仓库脚本、超时、磁盘不足检测、失败清理。
 
 Book Compiler（Markdown AST → Source Block）按最终方案在 S3 交付。
+
+## S3 已交付能力（Book Compiler）
+
+* Markdown AST 编译流水线（markdown-it-py：CommonMark + GFM 表格/任务列表/脚注/
+  Front Matter/数学公式；正则不承担主解析）；
+* Source File 分类（13 类，可追溯依据）；
+* 21 类 Source Block（冻结 14 + ADR-0002 扩展），表格/代码/列表结构不扁平化；
+* 双 ID：`snapshot_block_id`（冻结 `AAB:<commit>:<file>:<heading-hash>:<ordinal>`）
+  与 `logical_block_id`（ADR-0002，跨快照内容对齐）；
+* Source Location：行/列/AST 路径/标题路径/前后兄弟/父节点/双内容哈希；
+* 标题层级（级别跳跃/重复/无标题文档不丢内容）、代码块完整性、表格行列对齐、
+  图片/链接/资源安全解析（不下载、防穿越）、外部仓库引用识别；
+* 实验结构识别（注解级，不判断成败）；
+* 编译状态机（PENDING→COMPILED/PARTIAL/REVIEW_REQUIRED/FAILED）、原子持久化、
+  失败回滚、幂等与可复现输出哈希；
+* 基于 S2 Source Diff 的增量编译（未变化文件复用、重命名/删除映射）；
+* `aes book compile/inspect/inspect-block/validate/diff/status` CLI（Terminal/JSON）。

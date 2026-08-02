@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import shutil
 import stat
+import subprocess
+import tarfile
 import sys
 import tempfile
 from pathlib import Path
@@ -72,6 +75,7 @@ def create_sandbox(
     sandbox_root: Path | None = None,
     *,
     readonly: bool = True,
+    commit: str | None = None,
 ) -> Path:
     """Copy the workspace into an isolated sandbox and record the baseline."""
     repo_root = repo_root.resolve()
@@ -84,13 +88,25 @@ def create_sandbox(
         raise ValueError("sandbox root must differ from the workspace root")
 
     baseline = workspace_baseline(repo_root)
-    for rel, source in sorted(_iter_files(repo_root), key=lambda item: str(item[0])):
-        target = sandbox_root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_dir():
-            shutil.copytree(source, target, dirs_exist_ok=True)
-        else:
-            shutil.copy2(source, target)
+    if commit:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "archive", "--format=tar", commit],
+            capture_output=True,
+            check=False,
+            timeout=300,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"git archive {commit} failed: {proc.stderr.decode(errors='replace')[-500:]}")
+        with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tar:
+            tar.extractall(sandbox_root, filter="data")
+    else:
+        for rel, source in sorted(_iter_files(repo_root), key=lambda item: str(item[0])):
+            target = sandbox_root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, target, dirs_exist_ok=True)
+            else:
+                shutil.copy2(source, target)
 
     baseline_path = sandbox_root / "main_workspace_baseline.json"
     baseline_path.write_text(
@@ -107,13 +123,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--sandbox-root", type=Path, default=None)
+    parser.add_argument("--commit", type=str, default=None, help="build the copy from this git commit")
     parser.add_argument(
         "--no-readonly",
         action="store_true",
         help="do not mark sandbox files read-only (tests/CI where cleanup matters)",
     )
     args = parser.parse_args(argv)
-    sandbox = create_sandbox(args.repo_root, args.sandbox_root, readonly=not args.no_readonly)
+    sandbox = create_sandbox(
+        args.repo_root,
+        args.sandbox_root,
+        readonly=not args.no_readonly,
+        commit=args.commit,
+    )
     print(sandbox)
     return 0
 

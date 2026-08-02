@@ -66,3 +66,24 @@ uv run aes-dev validate-traceability-model
   ```
 
 * 独立只读审查隔离机制见 `docs/development/review-isolation.md`。
+
+## 6. S3：Book Compiler 与 CLI
+
+* S3 引入依赖 `markdown-it-py`（CommonMark/GFM 兼容 AST 解析器）与 `mdit-py-plugins`
+  （front_matter / footnote / tasklists / texmath），首次 `uv sync` 需一次网络解析；
+* Parser 版本常量：`aes_book.compiler.parser.PARSER_VERSION`；
+  Compiler 版本常量：`aes_book.compiler.COMPILER_VERSION`；
+* CLI 命令（冻结命令不更名，扩展命令为新增）：
+
+  ```powershell
+  uv run aes book compile <snapshot> [--incremental | --full-rebuild] [--json]
+  uv run aes book inspect <snapshot> [--json]
+  uv run aes book inspect-block <block-id> [--json]
+  uv run aes book validate <snapshot> [--json]
+  uv run aes book diff <old> <new> [--json]
+  uv run aes book status <snapshot> [--json]
+  ```
+
+* CLI 默认使用 `AES_HOME`（或 `~/.aes`）下的 `db/aes.sqlite3` 与 `sources/`；
+  测试通过设置 `$env:AES_HOME` 指向临时目录隔离；
+* 编译只读取 S2 不可变快照，不访问网络、不执行仓库代码。

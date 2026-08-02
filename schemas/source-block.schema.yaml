@@ -4,6 +4,8 @@ title: AES Source Block
 description: >-
   Book Compiler 输出的稳定内容块。稳定 ID 不依赖数据库自增值；
   推荐形式 AAB:<commit>:<file>:<heading-hash>:<ordinal>。
+  source_block_id 语义为 snapshot_block_id（特定快照不可变实例）；
+  logical_block_id 用于跨快照内容对齐（ADR-0002 向后兼容扩展 v1.1）。
 x-related-schemas: [source-snapshot, knowledge-atom]
 type: object
 additionalProperties: true
@@ -48,7 +50,24 @@ properties:
       - FOOTNOTE
       - EXPERIMENT_DESCRIPTION
       - EXTERNAL_REPOSITORY_MAP
+      - DOCUMENT
+      - FRONT_MATTER
+      - SECTION
+      - LIST_ITEM
+      - TABLE_ROW
+      - HTML_BLOCK
+      - EXPERIMENT_DECLARATION
+      - EXPERIMENT_STEP
+      - METRIC_DECLARATION
+      - LICENSE_REFERENCE
+      - LINK_REFERENCE
+      - EXTERNAL_REPOSITORY_REFERENCE
+      - UNKNOWN_BLOCK
       - OTHER
+  logical_block_id:
+    type: string
+    pattern: ^AABL:.+:.+:[a-f0-9]{32}:[0-9]+$
+    description: 跨快照内容对齐身份（ADR-0002），与 commit/snapshot 无关
   ordinal:
     type: integer
     minimum: 0
@@ -59,6 +78,30 @@ properties:
   content_hash:
     type: string
     pattern: ^[a-f0-9]{64}$
+  raw_content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+    description: 原文内容哈希（ADR-0002）
+  normalized_content_hash:
+    type: string
+    pattern: ^[a-f0-9]{64}$
+    description: 规范化内容哈希（ADR-0002）
+  start_line:
+    type: integer
+    minimum: 1
+  end_line:
+    type: integer
+    minimum: 1
+  start_col:
+    type: integer
+    minimum: 0
+  end_col:
+    type: integer
+    minimum: 0
+  ast_path:
+    type: array
+    items: {type: string}
+    description: 从文档根到本块的 AST 路径（ADR-0002）
   previous_block_id:
     type: [string, "null"]
   next_block_id:
