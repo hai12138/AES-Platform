@@ -34,6 +34,16 @@ ProjectFinding
 MigrationAction
 ```
 
+ADR-0003 追加（S4 起，共 20 类）：
+
+```text
+CompileRun
+AtomizationRun
+ReviewDecision
+ExperimentDeclaration
+ExternalReference
+```
+
 实现：SQLite 节点表（node_id, node_type, ref_id, payload_hash, created_at）与边表
 （source_node, target_node, edge_type, evidence_ref, created_at）。不强制引入 Neo4j。
 
@@ -54,6 +64,22 @@ VIOLATES
 REMEDIATED_BY
 SUPERSEDES
 ```
+
+ADR-0003 追加（S4 起，共 20 类）：
+
+```text
+COMPILED_FROM
+REFINES
+DUPLICATES
+RELATED_TO
+DECLARES_EXPERIMENT
+REFERENCES_EXTERNAL
+REVIEWED_AS
+```
+
+允许的（from_type, edge_type, to_type）组合由
+`registry/architecture/evidence-edges.yaml` 与代码双重约束；
+用户需求中的 SUPPORTED_BY 语义由冻结 SUPPORTS 承担（方向：支持方 → 被支持方）。
 
 语义示例：
 
