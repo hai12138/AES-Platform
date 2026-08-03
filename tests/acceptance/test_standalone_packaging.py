@@ -53,6 +53,8 @@ def test_bundle_has_required_resources() -> None:
     assert (resources_root / "web" / "index.html").is_file()
     assert (resources_root / "templates" / "projects").is_dir()
     assert (resources_root / "registry" / "workflows").is_dir()
+    assert (resources_root / "standards" / "profiles").is_dir()
+    assert (resources_root / "standards" / "rules").is_dir()
     assert (resources_root / "licenses" / "THIRD_PARTY_NOTICES.md").is_file()
     skill_files = list((resources_root / "skills").rglob("*.yaml"))
     assert len(skill_files) >= 10
