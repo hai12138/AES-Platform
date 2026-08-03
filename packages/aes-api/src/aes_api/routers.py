@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from aes_api.context import AppContext
+from aes_api.security import ALLOWED_HOSTS, CSRF_COOKIE, SESSION_COOKIE
 from aes_api.version import PRODUCT_VERSION, SCHEMA_VERSION, WEB_ASSET_VERSION
 
 
@@ -48,6 +51,78 @@ def _paginate(items: list[Any], page: int, page_size: int) -> dict[str, Any]:
 
 def register_routers(app: Any, context: AppContext) -> None:
     services = context.services
+
+    # ---- local session bootstrap (RC2) ------------------------------------
+    session_router = APIRouter(prefix="/api/v1/session", tags=["session"])
+
+    @session_router.post("/bootstrap")
+    def session_bootstrap(request: Request, response: Response) -> Any:
+        ip = request.client.host if request.client else ""
+        allowed_loopback = ip in ("127.0.0.1", "::1") or (
+            ip == "testclient" and bool(getattr(request.app.state, "allow_test_loopback", False))
+        )
+        if not allowed_loopback:
+            return JSONResponse({"error": "bootstrap requires loopback origin", "code": "AES_SESSION_SOURCE"}, status_code=403)
+        host = request.headers.get("host", "")
+        host_name = host.split(":")[0].strip("[]") if host else ""
+        if not host_name or host_name not in ALLOWED_HOSTS:
+            return JSONResponse({"error": "bootstrap host not allowed", "code": "AES_SESSION_HOST"}, status_code=403)
+        origin = request.headers.get("origin", "")
+        if not origin or origin == "null":
+            return JSONResponse({"error": "bootstrap origin required", "code": "AES_SESSION_ORIGIN"}, status_code=403)
+        expected_origin = f"{request.url.scheme}://{host}"
+        if origin != expected_origin:
+            return JSONResponse({"error": "bootstrap origin mismatch", "code": "AES_SESSION_ORIGIN"}, status_code=403)
+        sec_fetch_site = request.headers.get("sec-fetch-site", "")
+        if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+            return JSONResponse({"error": "bootstrap fetch context invalid", "code": "AES_SESSION_ORIGIN"}, status_code=403)
+        now = time.time()
+        stamps = context.bootstrap_attempts.setdefault(ip, [])
+        stamps[:] = [stamp for stamp in stamps if now - stamp < 60]
+        if len(stamps) >= 10:
+            return JSONResponse({"error": "bootstrap rate limit exceeded", "code": "AES_RATE_LIMITED"}, status_code=429)
+        stamps.append(now)
+
+        token = context.session_store.create()
+        csrf = context.session_store.csrf_token(token)
+        secure = request.url.scheme == "https"
+        max_age = context.session_store.ttl_seconds()
+        response.set_cookie(
+            SESSION_COOKIE,
+            token,
+            httponly=True,
+            samesite="strict",
+            secure=secure,
+            path="/",
+            max_age=max_age,
+        )
+        response.set_cookie(
+            CSRF_COOKIE,
+            csrf,
+            httponly=False,
+            samesite="strict",
+            secure=secure,
+            path="/",
+            max_age=max_age,
+        )
+        try:
+            services.product_repository.save_security_event(
+                {
+                    "event_id": _new_id("SEC"),
+                    "event_type": "session.bootstrap",
+                    "severity": "INFO",
+                    "payload": {"source_ip": ip},
+                }
+            )
+        except Exception:
+            pass
+        return {
+            "status": "OK",
+            "setup_required": not services.setup_status()["initialized"],
+            "expires_in": max_age,
+        }
+
+    app.include_router(session_router)
 
     # ---- system / health / setup -----------------------------------------
     system = APIRouter(prefix="/api/v1/system", tags=["system"])

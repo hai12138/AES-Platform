@@ -8,6 +8,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
+from aes_api.version import PRODUCT_VERSION
 from tests.fixtures.product_helpers import build_product_harness, build_local_release
 
 
@@ -47,8 +48,14 @@ def test_scenario_a_offline_install_loop(tmp_path: Path) -> None:
     assert health["overall"] in ("OK", "DEGRADED")
     client = TestClient(harness["app"])
     assert client.get("/api/v1/health").status_code == 200
+    bootstrap = client.post(
+        "/api/v1/session/bootstrap",
+        json={},
+        headers={"Origin": "http://testserver", "Host": "testserver"},
+    )
+    assert bootstrap.status_code == 200, bootstrap.text
     info = client.get("/api/v1/system/info").json()
-    assert info["product_version"] == "1.0.0"
+    assert info["product_version"] == PRODUCT_VERSION
     backup = services.backup.create()
     assert backup["status"] == "READY"
     # 卸载保留数据：仅删除受控目录内容，数据目录保留。
@@ -73,5 +80,5 @@ def test_release_report_artifacts(tmp_path: Path) -> None:
     assert (artifact / "sbom.json").exists()
     assert (artifact / "checksums.json").exists()
     manifest = json.loads((artifact / "release-manifest.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "1.0.0"
+    assert manifest["version"] == PRODUCT_VERSION
     assert manifest["migration_range"] == ["0001", "0013"]

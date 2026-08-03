@@ -11,3 +11,4 @@ class AppContext:
     def __init__(self, services: Any, session_store: SessionStore) -> None:
         self.services = services
         self.session_store = session_store
+        self.bootstrap_attempts: dict[str, list[float]] = {}
