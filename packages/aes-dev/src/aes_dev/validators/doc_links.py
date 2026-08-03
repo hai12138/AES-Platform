@@ -13,7 +13,12 @@ def validate_doc_links(root: Path) -> list[str]:
     """Return a list of broken relative links found in repository Markdown files."""
     errors: list[str] = []
     md_files = sorted(
-        path for path in root.rglob("*.md") if ".git" not in path.parts and ".venv" not in path.parts
+        path
+        for path in root.rglob("*.md")
+        if ".git" not in path.parts
+        and ".venv" not in path.parts
+        and "node_modules" not in path.parts
+        and "__pycache__" not in path.parts
     )
     for path in md_files:
         try:

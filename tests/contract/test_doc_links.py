@@ -12,7 +12,12 @@ SKIP_PREFIXES = ("http://", "https://", "mailto:", "aes://", "urn:", "#", "<http
 def _broken_links(root: Path) -> list[tuple[Path, str]]:
     broken: list[tuple[Path, str]] = []
     for path in sorted(root.rglob("*.md")):
-        if ".git" in path.parts or ".venv" in path.parts:
+        if (
+            ".git" in path.parts
+            or ".venv" in path.parts
+            or "node_modules" in path.parts
+            or "__pycache__" in path.parts
+        ):
             continue
         text = path.read_text(encoding="utf-8")
         for match in LINK_RE.finditer(text):

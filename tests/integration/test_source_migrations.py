@@ -33,14 +33,14 @@ def test_upgrade_creates_s2_tables(tmp_path: Path) -> None:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("storage_metadata")
     assert inspector.has_table("system_config")
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
 
 
 def test_upgrade_is_idempotent(tmp_path: Path) -> None:
     url = build_sqlite_url(tmp_path / "mig.sqlite3")
     upgrade_to_head(url)
     upgrade_to_head(url)
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
 
 
 def test_downgrade_to_0001_keeps_s1_tables_and_drops_s2(tmp_path: Path) -> None:
@@ -66,7 +66,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
         assert not inspector.has_table(table)
     engine.dispose()
     upgrade_to_head(url)
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
 
 
 def test_upgrade_backs_up_existing_database_before_s2_migration(tmp_path: Path) -> None:
@@ -85,4 +85,4 @@ def test_upgrade_backs_up_existing_database_before_s2_migration(tmp_path: Path) 
     records = manager.list_records()
     assert records, "S2 migration must back up the pre-migration database"
     assert manager.verify(records[-1]) is True
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"

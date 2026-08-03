@@ -17,6 +17,7 @@ dependencies = [
     "aes-mcp",
     "aes-adapters",
     "aes-migration",
+    "aes-api",
     "aes-storage",
     "typer>=0.12",
 ]

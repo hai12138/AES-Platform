@@ -79,6 +79,16 @@ from aes_cli.project_commands import (
     project_app,
     worktree_app,
 )
+from aes_cli.product_commands import (
+    backup_app,
+    install_app,
+    release_app,
+    setup_app,
+    system_app,
+    ui_app,
+    uninstall_app,
+    update_app,
+)
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -126,6 +136,14 @@ app.add_typer(project_app, name="project")
 app.add_typer(migrate_app, name="migrate")
 app.add_typer(worktree_app, name="worktree")
 app.add_typer(experience_app, name="experience")
+app.add_typer(setup_app, name="setup")
+app.add_typer(ui_app, name="ui")
+app.add_typer(system_app, name="system")
+app.add_typer(backup_app, name="backup")
+app.add_typer(update_app, name="update")
+app.add_typer(release_app, name="release")
+app.add_typer(install_app, name="install")
+app.add_typer(uninstall_app, name="uninstall")
 
 
 def _runtime() -> RuntimeConfig:

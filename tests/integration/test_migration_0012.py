@@ -34,7 +34,7 @@ def test_upgrade_creates_all_s12_tables(tmp_path: Path) -> None:
     assert len(S12_TABLES) == 32
     assert inspector.has_table("mcp_server_versions"), "S11 tables must remain"
     assert inspector.has_table("workflow_definitions"), "S10 tables must remain"
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
 
 
 def test_downgrade_to_0011_drops_s12_keeps_s11(tmp_path: Path) -> None:
@@ -58,7 +58,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S12_TABLES + ["storage_metadata", "project_intents"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
     assert inspect(create_engine(url)).has_table("migration_plans")
 
 
@@ -70,4 +70,4 @@ def test_migration_backup_before_upgrade(tmp_path: Path) -> None:
     record = manager.create_backup(db_path, label="pre-s12")
     assert manager.verify(record) is True
     upgrade_to_head(url)
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"

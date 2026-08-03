@@ -44,7 +44,7 @@ def test_upgrade_creates_s8_tables(tmp_path: Path) -> None:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("search_documents"), "S7 tables must remain"
     assert inspector.has_table("standard_rules"), "S6 tables must remain"
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
 
 
 def test_downgrade_to_0007_keeps_s7_and_drops_s8(tmp_path: Path) -> None:
@@ -68,7 +68,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S8_TABLES + ["storage_metadata", "source_definitions"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0012"
+    assert current_revision(url) == "0013"
     assert inspect(create_engine(url)).has_table("audits")
 
 

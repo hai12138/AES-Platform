@@ -1,0 +1,353 @@
+"""API v1 routers: 26 resource groups delegating to application services (S13 §7)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from aes_api.context import AppContext
+from aes_api.version import PRODUCT_VERSION, SCHEMA_VERSION, WEB_ASSET_VERSION
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}-" + uuid.uuid4().hex[:12].upper()
+
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
+    checks: list[dict[str, Any]]
+
+
+class ErrorResponse(BaseModel):
+    error: str
+    code: str = "AES_API_ERROR"
+
+
+class Paginated(BaseModel):
+    items: list[Any]
+    total: int
+    page: int
+    page_size: int
+
+
+def _paginate(items: list[Any], page: int, page_size: int) -> dict[str, Any]:
+    start = (page - 1) * page_size
+    return {
+        "items": items[start : start + page_size],
+        "total": len(items),
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+def register_routers(app: Any, context: AppContext) -> None:
+    services = context.services
+
+    # ---- system / health / setup -----------------------------------------
+    system = APIRouter(prefix="/api/v1/system", tags=["system"])
+
+    @system.get("/info")
+    def system_info() -> dict[str, Any]:
+        return {
+            "product_version": PRODUCT_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "web_asset_version": WEB_ASSET_VERSION,
+            "mode": services.dirs.mode,
+        }
+
+    @system.get("/diagnostics")
+    def system_diagnostics() -> dict[str, Any]:
+        return services.runtime.diagnostics()
+
+    @system.get("/support-bundle")
+    def support_bundle() -> dict[str, Any]:
+        diagnostics = services.runtime.diagnostics()
+        redacted = services.redactor.redact(diagnostics)
+        return {"bundle_id": _new_id("BUN"), "status": "READY", "content": redacted}
+
+    app.include_router(system)
+
+    health = APIRouter(prefix="/api/v1/health", tags=["health"])
+
+    @health.get("", response_model=HealthResponse)
+    def health_check() -> HealthResponse:
+        result = services.health.check()
+        return HealthResponse(status=result["overall"], version=PRODUCT_VERSION, checks=result["checks"])
+
+    app.include_router(health)
+
+    setup = APIRouter(prefix="/api/v1/setup", tags=["setup"])
+
+    @setup.get("/status")
+    def setup_status() -> dict[str, Any]:
+        return services.setup_status()
+
+    @setup.post("/run")
+    def setup_run(payload: dict[str, Any]) -> dict[str, Any]:
+        result = services.setup_run(mode=payload.get("mode", "standard"))
+        return result
+
+    @setup.post("/reset")
+    def setup_reset() -> dict[str, Any]:
+        return {"status": "PLANNED", "message": "reset requires approval via CLI"}
+
+    app.include_router(setup)
+
+    # ---- dashboard --------------------------------------------------------
+    dashboard = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
+
+    @dashboard.get("")
+    def dashboard_data() -> dict[str, Any]:
+        return {
+            "system_status": services.runtime.status(),
+            "version": PRODUCT_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "standard_release": "1.0.0",
+            "projects": len(services.repository.list_intents()),
+            "operations": len(services.operations.list()),
+            "backups": len(services.backup.list()),
+            "warnings": [],
+        }
+
+    app.include_router(dashboard)
+
+    # ---- generic registries (list/get) -----------------------------------
+    registries = {
+        "standards": lambda: services.standards.list_rules(),
+        "profiles": lambda: services.standards.list_profiles(),
+        "workflows": lambda: services.workflows.list(),
+        "skills": lambda: services.skills.list(),
+        "experiments": lambda: services.experiments.candidates(),
+        "projects": lambda: services.repository.list_intents(),
+    }
+    for group, fetcher in registries.items():
+        router = APIRouter(prefix=f"/api/v1/{group}", tags=[group])
+
+        def _make_list(selected_fetcher):
+            @router.get("", response_model=Paginated, operation_id=f"{group}_list")
+            def list_items(
+                page: int = Query(1, ge=1),
+                page_size: int = Query(50, ge=1, le=500),
+            ) -> dict[str, Any]:
+                return _paginate(selected_fetcher(), page, page_size)
+
+            return list_items
+
+        router.get("")(_make_list(fetcher))
+
+        app.include_router(router)
+
+    # ---- knowledge / evidence / retrieval ---------------------------------
+    knowledge = APIRouter(prefix="/api/v1/knowledge", tags=["knowledge"])
+
+    @knowledge.get("/atoms")
+    def knowledge_atoms(status: str = "", page: int = 1, page_size: int = 50) -> dict[str, Any]:
+        atoms = services.knowledge.list_atoms(status=status or None)
+        return _paginate([vars(a) for a in atoms], page, page_size)
+
+    app.include_router(knowledge)
+
+    retrieval = APIRouter(prefix="/api/v1/retrieval", tags=["retrieval"])
+
+    @retrieval.get("/search")
+    def retrieval_search(q: str = Query(...), top_k: int = 10) -> dict[str, Any]:
+        return services.retrieval.search_knowledge(q, top_k=top_k)
+
+    app.include_router(retrieval)
+
+    # ---- audits / evaluations / assurance ---------------------------------
+    audits = APIRouter(prefix="/api/v1/audits", tags=["audits"])
+
+    @audits.get("/{audit_id}")
+    def audit_get(audit_id: str) -> dict[str, Any]:
+        audit = services.validator.get_audit(audit_id)
+        if audit is None:
+            raise HTTPException(status_code=404, detail="audit not found")
+        return {"audit": audit}
+
+    app.include_router(audits)
+
+    evaluations = APIRouter(prefix="/api/v1/evaluations", tags=["evaluations"])
+
+    @evaluations.get("/{run_id}")
+    def evaluation_get(run_id: str) -> dict[str, Any]:
+        run = services.evaluation.repository.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="evaluation not found")
+        return {"run": run}
+
+    app.include_router(evaluations)
+
+    assurance = APIRouter(prefix="/api/v1/assurance", tags=["assurance"])
+
+    @assurance.get("/{audit_id}/{run_id}")
+    def assurance_get(audit_id: str, run_id: str) -> dict[str, Any]:
+        return {"audit_id": audit_id, "evaluation_run_id": run_id}
+
+    app.include_router(assurance)
+
+    # ---- projects / migrations --------------------------------------------
+    projects = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+
+    @projects.get("/{project_id}/baseline")
+    def project_baseline(project_id: str) -> dict[str, Any]:
+        baseline = services.repository.latest_baseline(project_id)
+        if baseline is None:
+            raise HTTPException(status_code=404, detail="no baseline")
+        return {"baseline": baseline}
+
+    @projects.get("/{project_id}/gaps")
+    def project_gaps(project_id: str) -> dict[str, Any]:
+        return {"gaps": services.repository.list_gaps(project_id)}
+
+    app.include_router(projects)
+
+    migrations = APIRouter(prefix="/api/v1/migrations", tags=["migrations"])
+
+    @migrations.get("/{plan_id}")
+    def migration_get(plan_id: str) -> dict[str, Any]:
+        plan = services.repository.get_migration_plan(plan_id)
+        if plan is None:
+            raise HTTPException(status_code=404, detail="migration plan not found")
+        return {"plan": plan}
+
+    app.include_router(migrations)
+
+    # ---- mcp / hosts / integrations ---------------------------------------
+    mcp = APIRouter(prefix="/api/v1/mcp", tags=["mcp"])
+
+    @mcp.get("/status")
+    def mcp_status() -> dict[str, Any]:
+        return {"server_version": "0.1.0", "protocols": ["2025-11-25", "2026-07-28"], "running": False}
+
+    app.include_router(mcp)
+
+    hosts = APIRouter(prefix="/api/v1/hosts", tags=["hosts"])
+
+    @hosts.get("")
+    def hosts_list() -> dict[str, Any]:
+        return {"detection": services.integration.detect()}
+
+    app.include_router(hosts)
+
+    integrations = APIRouter(prefix="/api/v1/integrations", tags=["integrations"])
+
+    @integrations.get("")
+    def integrations_list() -> dict[str, Any]:
+        return services.integration.status()
+
+    app.include_router(integrations)
+
+    # ---- operations -------------------------------------------------------
+    operations = APIRouter(prefix="/api/v1/operations", tags=["operations"])
+
+    @operations.get("")
+    def operations_list() -> dict[str, Any]:
+        return {"operations": services.operations.list()}
+
+    @operations.post("")
+    def operations_create(payload: dict[str, Any]) -> dict[str, Any]:
+        return services.operations.create(
+            operation_type=payload.get("operation_type", "generic"),
+            cancellable=bool(payload.get("cancellable", False)),
+            idempotency_key=payload.get("idempotency_key", ""),
+        )
+
+    @operations.get("/{operation_id}")
+    def operations_get(operation_id: str) -> dict[str, Any]:
+        operation = services.operations.get(operation_id)
+        if operation is None:
+            raise HTTPException(status_code=404, detail="operation not found")
+        return {"operation": operation}
+
+    app.include_router(operations)
+
+    # ---- backups ----------------------------------------------------------
+    backups = APIRouter(prefix="/api/v1/backups", tags=["backups"])
+
+    @backups.get("")
+    def backups_list() -> dict[str, Any]:
+        return {"backups": services.backup.list()}
+
+    @backups.post("")
+    def backups_create() -> dict[str, Any]:
+        return services.backup.create()
+
+    @backups.get("/{backup_id}")
+    def backups_get(backup_id: str) -> dict[str, Any]:
+        return {"backup": services.backup.inspect(backup_id)}
+
+    app.include_router(backups)
+
+    # ---- updates ----------------------------------------------------------
+    updates = APIRouter(prefix="/api/v1/updates", tags=["updates"])
+
+    @updates.get("/status")
+    def updates_status() -> dict[str, Any]:
+        return services.update.status()
+
+    @updates.post("/apply")
+    def updates_apply(payload: dict[str, Any]) -> dict[str, Any]:
+        source = payload.get("release_source", "")
+        if not source:
+            raise HTTPException(status_code=400, detail="release_source is required")
+        return services.update.apply(source, approved=bool(payload.get("approved", False)))
+
+    app.include_router(updates)
+
+    # ---- settings / diagnostics / sources / book / evidence ---------------
+    settings = APIRouter(prefix="/api/v1/settings", tags=["settings"])
+
+    @settings.get("")
+    def settings_list() -> dict[str, Any]:
+        return {"settings": services.repository.list_product_settings()}
+
+    app.include_router(settings)
+
+    diagnostics = APIRouter(prefix="/api/v1/diagnostics", tags=["diagnostics"])
+
+    @diagnostics.get("")
+    def diagnostics_get() -> dict[str, Any]:
+        return services.runtime.diagnostics()
+
+    app.include_router(diagnostics)
+
+    sources = APIRouter(prefix="/api/v1/sources", tags=["sources"])
+
+    @sources.get("/definitions")
+    def sources_definitions() -> dict[str, Any]:
+        return {"definitions": []}
+
+    app.include_router(sources)
+
+    book = APIRouter(prefix="/api/v1/book", tags=["book"])
+
+    @book.get("/status")
+    def book_status() -> dict[str, Any]:
+        return {"status": "NOT_CONFIGURED", "message": "book compilation requires approved source sync"}
+
+    app.include_router(book)
+
+    evidence = APIRouter(prefix="/api/v1/evidence", tags=["evidence"])
+
+    @evidence.get("/graph")
+    def evidence_graph() -> dict[str, Any]:
+        return {"nodes": [], "edges": []}
+
+    app.include_router(evidence)
+
+    # ---- error mapping ----------------------------------------------------
+    @app.exception_handler(Exception)
+    async def unhandled_error(_request: Request, exc: Exception) -> Any:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            {"error": "internal error", "code": "AES_API_ERROR"},
+            status_code=500,
+        )
