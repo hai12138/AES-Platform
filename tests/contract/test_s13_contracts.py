@@ -26,6 +26,7 @@ def test_openapi_schema_valid(tmp_path: Path) -> None:
 
     harness = build_product_harness(tmp_path)
     client = __import__("starlette.testclient", fromlist=["TestClient"]).TestClient(harness["app"])
+    _bootstrap(client)
     openapi = client.get("/api/openapi.json").json()
     Draft202012Validator.check_schema(openapi)
     paths = openapi["paths"]
@@ -44,11 +45,23 @@ def test_openapi_snapshot_contract(tmp_path: Path) -> None:
 
     harness = build_product_harness(tmp_path)
     client = __import__("starlette.testclient", fromlist=["TestClient"]).TestClient(harness["app"])
+    _bootstrap(client)
     openapi = client.get("/api/openapi.json").json()
     schema_names = set(openapi.get("components", {}).get("schemas", {}))
     assert schema_names >= {"HealthResponse", "Paginated"}
-    assert openapi["info"]["version"] == "1.0.0"
+    from aes_api.version import PRODUCT_VERSION
+
+    assert openapi["info"]["version"] == PRODUCT_VERSION
     # API versioning contract: every business route lives under /api/v1/.
     for path in openapi["paths"]:
         if path.startswith("/api/") and not path.startswith(("/api/v1/", "/api/docs", "/api/openapi.json")):
             raise AssertionError(f"route outside /api/v1/: {path}")
+
+
+def _bootstrap(client) -> None:
+    response = client.post(
+        "/api/v1/session/bootstrap",
+        json={},
+        headers={"Origin": "http://testserver", "Host": "testserver"},
+    )
+    assert response.status_code == 200, response.text

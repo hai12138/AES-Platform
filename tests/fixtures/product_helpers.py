@@ -27,6 +27,8 @@ def build_product_harness(
     )
     session_store = SessionStore()
     app = create_app(services, session_store=session_store, web_assets_dir=services.web_assets_dir)
+    # TestClient reports a non-loopback client host; enable test-only loopback trust.
+    app.state.allow_test_loopback = True
     return {
         "install_root": install,
         "services": services,

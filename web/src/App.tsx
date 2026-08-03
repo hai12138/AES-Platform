@@ -7,6 +7,7 @@ import { Projects } from "./pages/Projects";
 import { Skills } from "./pages/Skills";
 import { Hosts } from "./pages/Hosts";
 import { System } from "./pages/System";
+import { SessionProvider, useSession } from "./session";
 
 function Nav() {
   const links = [
@@ -33,20 +34,43 @@ function Nav() {
   );
 }
 
+function RoutedApp() {
+  const { state, traceId } = useSession();
+  if (state === "UNKNOWN" || state === "BOOTSTRAPPING") {
+    return <main style={{ padding: "2rem" }}>正在初始化本地会话…</main>;
+  }
+  if (state === "BLOCKED" || state === "ERROR") {
+    return (
+      <main style={{ padding: "2rem" }}>
+        <h1>无法建立本地会话</h1>
+        <p>trace_id：{traceId}</p>
+        <p>请检查本地服务状态，或查看系统诊断日志中的安全摘要。</p>
+      </main>
+    );
+  }
+  return (
+    <>
+      <Nav />
+      <Routes>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/setup" element={<Setup />} />
+        <Route path="/standards" element={<Standards />} />
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/skills" element={<Skills />} />
+        <Route path="/hosts" element={<Hosts />} />
+        <Route path="/system" element={<System />} />
+      </Routes>
+    </>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <Nav />
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/setup" element={<Setup />} />
-          <Route path="/standards" element={<Standards />} />
-          <Route path="/projects" element={<Projects />} />
-          <Route path="/skills" element={<Skills />} />
-          <Route path="/hosts" element={<Hosts />} />
-          <Route path="/system" element={<System />} />
-        </Routes>
+        <SessionProvider>
+          <RoutedApp />
+        </SessionProvider>
       </BrowserRouter>
     </ErrorBoundary>
   );

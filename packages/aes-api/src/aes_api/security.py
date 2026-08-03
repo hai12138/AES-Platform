@@ -5,15 +5,21 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+SESSION_COOKIE = "aes_session"
+CSRF_COOKIE = "aes_csrf"
+ALLOWED_HOSTS = ("127.0.0.1", "localhost", "::1", "testserver")
 
 
 class SessionStore:
     def __init__(self, *, ttl_hours: int = 12) -> None:
         self._sessions: dict[str, dict[str, Any]] = {}
         self._ttl = timedelta(hours=ttl_hours)
+
+    def ttl_seconds(self) -> int:
+        return int(self._ttl.total_seconds())
 
     def create(self) -> str:
         token = secrets.token_urlsafe(32)
@@ -50,6 +56,22 @@ class SessionStore:
             return False
         expected = session["csrf_token"]
         return hmac.compare_digest(expected, provided)
+
+    def csrf_token(self, token: str) -> str:
+        session = self.get(token)
+        if session is None:
+            raise KeyError("invalid session")
+        return session["csrf_token"]
+
+    def rotate_csrf(self, token: str) -> str:
+        session = self.get(token)
+        if session is None:
+            raise KeyError("invalid session")
+        session["csrf_token"] = secrets.token_urlsafe(32)
+        return session["csrf_token"]
+
+    def exists(self, token: str) -> bool:
+        return self.get(token) is not None
 
 
 class WebSecurityHeaders:

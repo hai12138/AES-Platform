@@ -47,6 +47,12 @@ export interface DashboardData {
   warnings: string[];
 }
 
+export interface BootstrapResult {
+  status: string;
+  setup_required: boolean;
+  expires_in: number;
+}
+
 const API_BASE = "/api/v1";
 
 function csrfToken(): string {
@@ -109,4 +115,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ operation_type: type, idempotency_key: idempotencyKey }),
     }),
+  bootstrap: () =>
+    request<BootstrapResult>("/session/bootstrap", { method: "POST", body: "{}" }),
+  setupStatus: () =>
+    request<{ initialized: boolean; product_version: string; mode: string; health: string }>(
+      "/setup/status",
+    ),
 };
