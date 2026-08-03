@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -33,7 +34,13 @@ class ConfigSchema(BaseModel):
     log_level: str = "INFO"
     log_format: str = "json"
     log_dir: Path | None = None
-    storage_url: str = "sqlite:///<aes_home>/db/aes.sqlite3"
+    storage_url: str = Field(
+        default_factory=lambda: (
+            "sqlite:///<aes_home>/data/data/aes.sqlite3"
+            if getattr(sys, "frozen", False)
+            else "sqlite:///<aes_home>/db/aes.sqlite3"
+        )
+    )
     storage_wal: bool = True
     storage_busy_timeout_ms: int = 5000
     plugin_dirs: list[Path] = Field(default_factory=list)
@@ -48,4 +55,15 @@ def default_aes_home() -> Path:
     override = _env_home_override()
     if override:
         return Path(override)
+    # Packaged runtime: converge CLI domain commands with the product data
+    # directory (installer data-dir.txt or portable marker).
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        data_dir_file = exe_dir / "data-dir.txt"
+        if data_dir_file.exists():
+            content = data_dir_file.read_text(encoding="utf-8").strip()
+            if content:
+                return Path(content)
+        if (exe_dir / "PORTABLE").exists() or (exe_dir / "_internal" / "PORTABLE").exists():
+            return exe_dir
     return Path.home() / ".aes"

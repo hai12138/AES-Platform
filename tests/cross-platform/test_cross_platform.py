@@ -40,6 +40,23 @@ def test_default_aes_home_respects_aes_home_env(tmp_path: Path, monkeypatch: pyt
     assert default_aes_home() == tmp_path / "custom-aes"
 
 
+def test_default_aes_home_uses_data_dir_file_in_frozen_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    exe_dir = tmp_path / "app"
+    exe_dir.mkdir()
+    (exe_dir / "data-dir.txt").write_text(str(tmp_path / "data"), encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe_dir / "aes.exe"), raising=False)
+    try:
+        assert default_aes_home() == tmp_path / "data"
+    finally:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.delattr(sys, "executable", raising=False)
+
+
 def test_sqlite_url_uses_forward_slashes_everywhere(tmp_path: Path) -> None:
     url = build_sqlite_url(tmp_path / "db" / "data.sqlite3")
     assert "\\" not in url

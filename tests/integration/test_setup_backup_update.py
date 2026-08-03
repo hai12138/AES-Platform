@@ -37,6 +37,8 @@ def test_backup_create_verify_restore(tmp_path: Path) -> None:
     assert verified["verified"] is True
     blocked = services.backup.restore(backup["backup_id"], approved=False)
     assert blocked["status"] == "BLOCKED"
+    planned = services.backup.restore(backup["backup_id"], approved=False, dry_run=True)
+    assert planned["status"] == "PLANNED" and planned["dry_run"] is True
     restored = services.backup.restore(backup["backup_id"], approved=True)
     assert restored["status"] == "COMPLETED"
     assert restored["restore_id"].startswith("RST-")

@@ -143,7 +143,7 @@ class BackupService:
         dry_run: bool = False,
         current_state_backup: bool = True,
     ) -> dict[str, Any]:
-        if not approved:
+        if not approved and not dry_run:
             return {"status": "BLOCKED", "reason": "approval required"}
         verification = self.verify(backup_id)
         if not verification["verified"]:
