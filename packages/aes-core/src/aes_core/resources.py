@@ -100,3 +100,8 @@ def fixtures_root() -> Path:
 def license_dir() -> Path:
     """License / third-party notice documents shipped with the product."""
     return resource_path("licenses")
+
+
+def standards_root() -> Path:
+    """Curated standards (profiles, rules, schemas) shipped with the product."""
+    return resource_path("standards")

@@ -108,6 +108,7 @@ class ProductServices:
         self.dirs.ensure()
         self._open()
         self.core.register_workflows_and_skills()
+        self._ensure_standard_release()
         health = self.health.check()
         run = {
             "setup_run_id": _new_id("SET"),
@@ -117,6 +118,90 @@ class ProductServices:
         }
         self.product_repository.save_setup_run(run)
         return run
+
+    def _ensure_standard_release(self) -> dict[str, Any]:
+        """Seed curated standards and create the initial 1.0.0 release.
+
+        A fresh install must be able to run `aes audit` immediately after
+        Setup; the audit resolves rules through a Standard Release.
+        """
+        from datetime import datetime, timezone
+
+        from aes_core.resources import standards_root
+        from aes_standards.model.enums import ReleaseStatus
+        from aes_standards.model.types import StandardRelease, StandardSnapshot
+
+        repository = self.standards.repository
+        existing = repository.get_release("1.0.0")
+        if existing is not None:
+            return {"status": "EXISTS", "release": "1.0.0"}
+        self.standards.seed_from_directory(standards_root())
+
+        def rule_dict(rule: Any) -> dict[str, Any]:
+            verification = getattr(rule, "verification", {})
+            if hasattr(verification, "to_dict"):
+                verification = verification.to_dict()
+            elif hasattr(verification, "__dict__"):
+                verification = vars(verification)
+            return {
+                "rule_id": rule.rule_id,
+                "rule_version": rule.rule_version,
+                "title": rule.title,
+                "description": rule.description,
+                "level": rule.level.value if hasattr(rule.level, "value") else str(rule.level),
+                "status": rule.status.value if hasattr(rule.status, "value") else str(rule.status),
+                "category": rule.category,
+                "domain": rule.domain,
+                "scope": rule.scope,
+                "applies_to": rule.applies_to,
+                "requirement": rule.requirement,
+                "rationale": rule.rationale,
+                "risk": rule.risk,
+                "remediation": rule.remediation,
+                "verification": verification or {},
+                "evidence_level": rule.evidence_level.value
+                if hasattr(rule.evidence_level, "value")
+                else str(rule.evidence_level),
+                "parameters": rule.parameters or {},
+            }
+
+        rules = [rule_dict(rule) for rule in repository.list_rules()]
+        rule_ids = sorted({item["rule_id"] for item in rules})
+        profile_ids = sorted({profile.profile_id for profile in repository.list_profiles()})
+        content_hash = _new_id("STD").replace("-", "").lower()[:16]
+        snapshot_id = "SNAP-" + content_hash.upper()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        repository.create_snapshot(
+            StandardSnapshot(
+                snapshot_id=snapshot_id,
+                release_version="1.0.0",
+                rules=rules,
+                profiles=[{"profile_id": pid} for pid in profile_ids],
+                content_hash=content_hash,
+                created_at=now,
+            )
+        )
+        repository.create_release(
+            StandardRelease(
+                release_id="REL-1.0.0",
+                version="1.0.0",
+                title="AES 1.0.0",
+                description="Curated standards bundled with AES Lab 1.0.0",
+                status=ReleaseStatus.RELEASED,
+                rule_ids=rule_ids,
+                profile_ids=profile_ids,
+                snapshot_id=snapshot_id,
+                content_hash=content_hash,
+                created_at=now,
+            )
+        )
+        return {
+            "status": "CREATED",
+            "release": "1.0.0",
+            "snapshot": snapshot_id,
+            "rules": len(rule_ids),
+            "profiles": len(profile_ids),
+        }
 
 
 def build_product_services(

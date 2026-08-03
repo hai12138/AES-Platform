@@ -26,6 +26,23 @@ def test_offline_setup_flow(tmp_path: Path) -> None:
     )
 
 
+def test_setup_seeds_standard_release(tmp_path: Path) -> None:
+    harness = build_product_harness(tmp_path)
+    services = harness["services"]
+    run = services.setup_run(mode="standard")
+    assert run["status"] == "COMPLETED"
+    release = services.standards.repository.get_release("1.0.0")
+    assert release is not None
+    assert release.status.value == "RELEASED"
+    rules = services.standards.repository.list_rules()
+    assert len(rules) >= 8
+    profiles = services.standards.repository.list_profiles()
+    assert len(profiles) >= 10
+    # Idempotent: a second setup run must not duplicate or fail.
+    again = services.setup_run(mode="standard")
+    assert again["status"] == "COMPLETED"
+
+
 def test_backup_create_verify_restore(tmp_path: Path) -> None:
     harness = build_product_harness(tmp_path)
     services = harness["services"]

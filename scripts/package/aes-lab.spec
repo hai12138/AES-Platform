@@ -91,6 +91,7 @@ resource_trees.append(Tree(str(REPO_ROOT / "templates"), prefix="resources/templ
 resource_trees.append(
     Tree(str(REPO_ROOT / "registry" / "workflows"), prefix="resources/registry/workflows")
 )
+resource_trees.append(Tree(str(REPO_ROOT / "standards"), prefix="resources/standards"))
 
 _skill_eval_fixture = REPO_ROOT / "tests" / "fixtures" / "skill_eval_dataset.yaml"
 if _skill_eval_fixture.exists():
