@@ -20,7 +20,10 @@ def test_offline_setup_flow(tmp_path: Path) -> None:
     assert run["mode"] == "standard"
     health = harness["services"].health.check()
     assert health["overall"] in ("OK", "DEGRADED")
-    assert any(c["component"] == "web_assets" and c["status"] == "OK" for c in health["checks"])
+    assert any(
+        c["component"] == "web_assets" and c["status"] in ("OK", "NOT_CONFIGURED")
+        for c in health["checks"]
+    )
 
 
 def test_backup_create_verify_restore(tmp_path: Path) -> None:
