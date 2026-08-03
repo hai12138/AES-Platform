@@ -339,7 +339,9 @@ def _skill_components():
     workflow_service = WorkflowService(WorkflowRepository(handle))
     repository = SkillRepository(handle)
     home = Path(str(config.get("aes_home") or default_aes_home()))
-    source_root = Path(__file__).resolve().parents[4] / "skills"
+    from aes_core.resources import skills_root
+
+    source_root = skills_root()
     output_root = home / "skills-artifacts"
     service = SkillService(
         repository,
@@ -427,7 +429,7 @@ def _terminal(data: Any) -> str:
         for doc_type, count in sorted(data.get("document_type_counts", {}).items()):
             lines.append(f"  {doc_type}: {count}")
         return "\n".join(lines)
-    if isinstance(data, dict) and "status" in data:
+    if isinstance(data, dict) and "status" in data and "usable" in data:
         lines = [
             f"status: {data['status']}",
             f"usable: {data['usable']}",
@@ -2541,7 +2543,9 @@ def skills_install(
             HostAdapterRepository(handle),
             state_root=home / "integrations",
         )
-        canonical_root = Path(skills_root) if skills_root else Path(__file__).resolve().parents[4] / "skills"
+        from aes_core.resources import skills_root as resolver_skills_root
+
+        canonical_root = Path(skills_root) if skills_root else resolver_skills_root()
         if not skill_id and not all_skills:
             typer.echo("provide <skill-id> or --all", err=True)
             raise typer.Exit(2)

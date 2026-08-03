@@ -24,6 +24,7 @@ dependencies = [
 
 [project.scripts]
 aes = "aes_cli.cli:app"
+aes-lab = "aes_cli.cli:app"
 
 [build-system]
 requires = ["hatchling"]

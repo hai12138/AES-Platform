@@ -6,7 +6,14 @@ from pathlib import Path
 
 import typer
 
-from aes_dev.validators import architecture, doc_links, milestones, schemas, traceability
+from aes_dev.validators import (
+    architecture,
+    doc_links,
+    milestones,
+    release_docs,
+    schemas,
+    traceability,
+)
 
 app = typer.Typer(
     name="aes-dev",
@@ -64,6 +71,16 @@ def validate_traceability_model(
 ) -> None:
     """Verify the evidence graph, processing chain and schema traceability fields are complete."""
     _report("validate-traceability-model", traceability.validate_traceability_model(root))
+
+
+@app.command("validate-release-docs")
+def validate_release_docs(
+    root: Path = typer.Option(DEFAULT_ROOT, "--root", help="Repository root"),
+) -> None:
+    """Verify release documentation: links, anchors, CLI commands, assets,
+    version, compatibility status, absolute paths, secrets, README navigation
+    and code block formatting."""
+    _report("validate-release-docs", release_docs.validate_release_docs(root))
 
 
 if __name__ == "__main__":

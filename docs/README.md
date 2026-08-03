@@ -26,6 +26,40 @@
 * [MILESTONES.md](../MILESTONES.md)
 * [AGENTS.md](../AGENTS.md)
 
+## 用户文档（1.0.0）
+
+### 快速上手
+
+* [安装](getting-started/installation.md)
+* [首次运行](getting-started/first-run.md)
+* [快速开始](getting-started/quick-start.md)
+* [便携模式](getting-started/portable-mode.md)
+
+### 用户指南
+
+* [项目审计](user-guide/project-audit.md)
+* [运行时评估](user-guide/runtime-evaluation.md)
+* [项目迁移](user-guide/project-migration.md)
+* [MCP 与 Coding Agent](user-guide/mcp-and-coding-agents.md)
+
+### 集成
+
+* [Cursor](integrations/cursor.md)
+* [Claude Code](integrations/claude-code.md)
+* [Codex](integrations/codex.md)
+
+### 运维
+
+* [备份与恢复](operations/backup-and-restore.md)
+* [更新与回滚](operations/update-and-rollback.md)
+* [卸载](operations/uninstall.md)
+
+### 故障排查
+
+* [启动问题](troubleshooting/startup.md)
+* [Web 会话](troubleshooting/web-session.md)
+* [Coding Agent 检测](troubleshooting/coding-agent-detection.md)
+
 ## ADR
 
 * [ADR 索引](adr/README.md)

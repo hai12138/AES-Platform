@@ -48,9 +48,11 @@ def _mcp_components(
 ):
     config = _runtime()
     handle = _open_storage(config)
-    repo_root = Path(__file__).resolve().parents[4]
-    skills_root_path = Path(skills_root) if skills_root else repo_root / "skills"
-    workflows_root_path = Path(workflows_root) if workflows_root else repo_root / "registry" / "workflows"
+    from aes_core.resources import skills_root as resolver_skills_root
+    from aes_core.resources import workflows_root as resolver_workflows_root
+
+    skills_root_path = Path(skills_root) if skills_root else resolver_skills_root()
+    workflows_root_path = Path(workflows_root) if workflows_root else resolver_workflows_root()
     output_root_path = Path(output_root) if output_root else None
     state_root = Path(str(config.get("aes_home") or default_aes_home())) / "integrations"
     integration = IntegrationService(
@@ -263,7 +265,9 @@ def tools_integrate(
     """Integrate AES into a host. Dry-run shows the plan; real install needs approval."""
     with _errors():
         service = _integration_service()
-        canonical_root = Path(skills_root) if skills_root else Path(__file__).resolve().parents[4] / "skills"
+        from aes_core.resources import skills_root as resolver_skills_root
+
+        canonical_root = Path(skills_root) if skills_root else resolver_skills_root()
         if dry_run:
             plan = service.plan(
                 host=host,
@@ -415,9 +419,10 @@ def adapters_build(
         if adapter_id not in ADAPTERS:
             typer.echo(f"unknown adapter {adapter_id!r}", err=True)
             raise typer.Exit(3)
-        repo_root = Path(__file__).resolve().parents[4]
-        canonical = Path(canonical_root) if canonical_root else repo_root / "skills"
-        output = Path(output_root) if output_root else repo_root / "adapters" / "dist"
+        from aes_core.resources import repo_root_dev, skills_root
+
+        canonical = Path(canonical_root) if canonical_root else skills_root()
+        output = Path(output_root) if output_root else repo_root_dev() / "adapters" / "dist"
         compiler = HostArtifactCompiler(output_root=output)
         skill_dirs = sorted(
             skill_md.parent for skill_md in canonical.rglob("SKILL.md")
@@ -451,8 +456,9 @@ def adapters_test(
         if adapter_id not in ADAPTERS:
             typer.echo(f"unknown adapter {adapter_id!r}", err=True)
             raise typer.Exit(3)
-        repo_root = Path(__file__).resolve().parents[4]
-        canonical = Path(canonical_root) if canonical_root else repo_root / "skills"
+        from aes_core.resources import skills_root
+
+        canonical = Path(canonical_root) if canonical_root else skills_root()
         import tempfile
 
         first: dict[str, str] = {}

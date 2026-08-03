@@ -127,7 +127,9 @@ def build_product_services(
     web_assets_dir: str | Path | None = None,
 ) -> ProductServices:
     """Build ProductServices for CLI/API use with the standard local layout."""
-    repo_root = Path(__file__).resolve().parents[4]
+    from aes_core.resources import resources_root
+
+    repo_root = resources_root()
     dirs = resolve_dirs(install_root=install_root, data_root=data_root, mode=mode)
     dirs.ensure()
     storage_url = f"sqlite:///{(dirs.data / 'aes.sqlite3').as_posix()}"

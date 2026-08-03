@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import signal
 import socket
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,24 +49,35 @@ class ProcessManager:
     def __init__(self, runtime_dir: Path) -> None:
         self.lock_path = runtime_dir / "aes.lock"
 
-    def acquire(self) -> bool:
+    def acquire(self, *, port: int | None = None) -> bool:
         if self.lock_path.exists():
-            pid_text = self.lock_path.read_text(encoding="utf-8").strip()
-            if pid_text and self._pid_alive(int(pid_text)):
+            lock = self.read_lock()
+            if lock is not None and self._pid_alive(lock[0]):
                 return False
             # Stale lock from a crashed process: recover.
             self.lock_path.unlink(missing_ok=True)
-        self.lock_path.write_text(str(os.getpid()), encoding="utf-8")
+        content = str(os.getpid())
+        if port is not None:
+            content += f"\n{port}"
+        self.lock_path.write_text(content, encoding="utf-8")
         return True
 
     def release(self) -> None:
-        if self.lock_path.exists():
-            try:
-                pid_text = int(self.lock_path.read_text(encoding="utf-8").strip())
-                if pid_text == os.getpid():
-                    self.lock_path.unlink(missing_ok=True)
-            except (ValueError, OSError):
-                pass
+        lock = self.read_lock()
+        if lock is not None:
+            pid, _port = lock
+            if pid == os.getpid():
+                self.lock_path.unlink(missing_ok=True)
+
+    def read_lock(self) -> tuple[int, int] | None:
+        """Return (pid, port) recorded in the lock file, or None."""
+        try:
+            lines = self.lock_path.read_text(encoding="utf-8").splitlines()
+            pid = int(lines[0].strip())
+            port = int(lines[1].strip()) if len(lines) > 1 and lines[1].strip() else 0
+            return pid, port
+        except (OSError, ValueError, IndexError):
+            return None
 
     @staticmethod
     def _pid_alive(pid: int) -> bool:
@@ -154,13 +167,13 @@ class AESRuntime:
         with self._lock:
             if self.state.status in ("STARTING", "READY"):
                 return self.state.to_dict()
-            if not self.process_manager.acquire():
+            port = port or self.default_port
+            if not self.process_manager.acquire(port=port):
                 self.state.status = "FAILED"
                 self.state.message = "another AES instance is running"
                 return self.state.to_dict()
             self.state.status = "STARTING"
             self.state.pid = os.getpid()
-            port = port or self.default_port
             if not self.process_manager.port_free(port):
                 self.process_manager.release()
                 self.state.status = "FAILED"
@@ -179,13 +192,54 @@ class AESRuntime:
     def stop(self) -> dict[str, Any]:
         with self._lock:
             self.state.status = "STOPPING"
-            self.process_manager.release()
+            self._terminate_running_instance()
+            # The instance owner is gone (or no instance was running); the
+            # runtime lock must not survive the stop.
+            self.process_manager.lock_path.unlink(missing_ok=True)
             self.state.status = "STOPPED"
             self.state.api_ready = False
             self.state.message = "runtime stopped"
             return self.state.to_dict()
 
+    def _terminate_running_instance(self) -> None:
+        """Terminate the process that owns the running local server.
+
+        ``aes ui start`` runs uvicorn inside its own process and records its
+        PID in the runtime lock file; ``aes ui stop`` (a different process)
+        must terminate that process so the server actually stops.
+        """
+        lock = self.process_manager.read_lock()
+        if lock is not None:
+            pid, _port = lock
+            if pid <= 0 or pid == os.getpid():
+                return
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                return
+            for _ in range(80):
+                if not self.process_manager._pid_alive(pid):
+                    break
+                time.sleep(0.1)
+
     def status(self) -> dict[str, Any]:
+        if self.state.status in ("STOPPED", "FAILED"):
+            lock = self.process_manager.read_lock()
+            if lock is not None:
+                pid, port = lock
+                if self.process_manager._pid_alive(pid):
+                    return {
+                        "status": "READY",
+                        "pid": pid,
+                        "api_port": port,
+                        "api_ready": True,
+                        "web_assets_ready": (
+                            self.web_assets_dir is not None
+                            and (self.web_assets_dir / "index.html").exists()
+                        ),
+                        "database_ready": True,
+                        "message": "runtime running (managed by another process)",
+                    }
         return self.state.to_dict()
 
     def diagnostics(self) -> dict[str, Any]:

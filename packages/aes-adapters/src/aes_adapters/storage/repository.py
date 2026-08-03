@@ -103,6 +103,19 @@ class HostAdapterRepository:
 
     def save_capability_snapshot(self, snapshot: dict[str, Any]) -> None:
         with self.handle.session_factory() as session:
+            # Upsert on (host_id, surface_id, snapshot_version): a re-detection
+            # must replace the previous snapshot instead of violating the
+            # UNIQUE constraint.
+            stale = session.scalars(
+                select(HostCapabilitySnapshotModel).where(
+                    HostCapabilitySnapshotModel.host_id == snapshot["host_id"],
+                    HostCapabilitySnapshotModel.surface_id == snapshot["surface_id"],
+                    HostCapabilitySnapshotModel.snapshot_version == "1",
+                )
+            ).all()
+            for row in stale:
+                session.delete(row)
+            session.flush()
             session.add(
                 HostCapabilitySnapshotModel(
                     id=_new_id("HCAP"),
@@ -364,7 +377,7 @@ class HostAdapterRepository:
                     InstalledIntegrationModel.scope == scope,
                 )
                 .order_by(InstalledIntegrationModel.installed_at.desc())
-            ).scalar_one_or_none()
+            ).scalars().first()
             if row is None:
                 return None
             return self._integration_dict(session, row)

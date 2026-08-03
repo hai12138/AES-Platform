@@ -40,6 +40,35 @@ def test_single_instance_lock(tmp_path: Path) -> None:
     manager.release()
 
 
+def test_lock_records_pid_and_port(tmp_path: Path) -> None:
+    manager = ProcessManager(tmp_path / "runtime")
+    manager.lock_path.parent.mkdir(parents=True)
+    assert manager.acquire(port=8793) is True
+    pid, port = manager.read_lock()
+    assert pid == os.getpid()
+    assert port == 8793
+    manager.release()
+    assert manager.read_lock() is None
+
+
+def test_status_and_stop_reflect_other_process_instance(tmp_path: Path) -> None:
+    dirs = resolve_dirs(install_root=tmp_path / "install")
+    dirs.ensure()
+    starter = AESRuntime(dirs=dirs, storage_url="sqlite:///none.db", default_port=8794)
+    assert starter.start(port=8794)["status"] == "READY"
+    # A second runtime instance (simulating `aes ui status` from another
+    # process) must observe the running instance and be able to stop it.
+    observer = AESRuntime(dirs=dirs, storage_url="sqlite:///none.db", default_port=8794)
+    observed = observer.status()
+    assert observed["status"] == "READY"
+    assert observed["pid"] == os.getpid()
+    assert observed["api_port"] == 8794
+    stopped = observer.stop()
+    assert stopped["status"] == "STOPPED"
+    time.sleep(0.2)
+    assert not (dirs.runtime / "aes.lock").exists()
+
+
 def test_stale_lock_recovery(tmp_path: Path) -> None:
     manager = ProcessManager(tmp_path / "runtime")
     manager.lock_path.parent.mkdir(parents=True)

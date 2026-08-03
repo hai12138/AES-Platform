@@ -125,6 +125,87 @@ def test_user_file_never_overwritten_without_approval_and_conflict_detected(tmp_
     harness["handle"].close()
 
 
+def test_structured_mcp_merge_writes_leaf_value(tmp_path: Path) -> None:
+    harness = build_mcp_harness(tmp_path, build_skills=True)
+    service = harness["integration"]
+    target = tmp_path / "project"
+    target.mkdir()
+    plan = service.plan(
+        host="cursor",
+        scope="project",
+        skills=["aes-audit-agent-project"],
+        target_root=target,
+        canonical_root=harness["canonical_root"],
+    )
+    approval = service.approve(plan.plan_id, reason="fixture")
+    result = service.install(
+        host="cursor",
+        scope="project",
+        approved=True,
+        target_root=target,
+        canonical_root=harness["canonical_root"],
+        plan_id=plan.plan_id,
+    )
+    assert result["installed"] is True
+    data = json.loads((target / ".mcp.json").read_text(encoding="utf-8"))
+    aes_server = data["mcpServers"]["aes"]
+    assert aes_server["command"] == "aes"
+    assert "mcpServers" not in aes_server  # regression: no double nesting
+    harness["handle"].close()
+
+
+def test_repeated_detection_replaces_capability_snapshot(tmp_path: Path) -> None:
+    harness = build_mcp_harness(tmp_path, build_skills=True)
+    repository = harness["integration"].repository
+    snapshot = {
+        "host_id": "cursor",
+        "surface_id": "ide",
+        "detected_version": "3.12.17",
+        "detection_method": "STATIC_REGISTRY",
+        "capabilities": {"skills": "SUPPORTED"},
+        "confidence": "LOW",
+    }
+    repository.save_capability_snapshot(snapshot)
+    # Second detection for the same host/surface/version must upsert.
+    repository.save_capability_snapshot(snapshot)
+    latest = repository.latest_capability("cursor", "ide")
+    assert latest is not None
+    assert latest["detected_version"] == "3.12.17"
+    harness["handle"].close()
+
+
+def test_uninstall_removes_managed_files_that_become_empty(tmp_path: Path) -> None:
+    harness = build_mcp_harness(tmp_path, build_skills=True)
+    service = harness["integration"]
+    target = tmp_path / "project"
+    target.mkdir()
+    plan = service.plan(
+        host="cursor",
+        scope="project",
+        skills=["aes-audit-agent-project"],
+        target_root=target,
+        canonical_root=harness["canonical_root"],
+    )
+    approval = service.approve(plan.plan_id, reason="fixture")
+    installed = service.install(
+        host="cursor",
+        scope="project",
+        approved=True,
+        target_root=target,
+        canonical_root=harness["canonical_root"],
+        plan_id=plan.plan_id,
+    )
+    assert installed["installed"] is True
+    agents_file = target / "AGENTS.md"
+    assert agents_file.exists()
+    uninstall = service.uninstall(host="cursor", scope="project", approved=True)
+    assert uninstall["uninstalled"] is True
+    # The AGENTS.md file contained only the AES managed block, so it must be
+    # removed rather than left behind as an empty file.
+    assert not agents_file.exists()
+    harness["handle"].close()
+
+
 def test_partial_install_rolls_back(tmp_path: Path, monkeypatch) -> None:
     harness = build_mcp_harness(tmp_path, build_skills=True)
     service = harness["integration"]

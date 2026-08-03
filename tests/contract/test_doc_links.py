@@ -17,6 +17,9 @@ def _broken_links(root: Path) -> list[tuple[Path, str]]:
             or ".venv" in path.parts
             or "node_modules" in path.parts
             or "__pycache__" in path.parts
+            or "dist" in path.parts
+            or "build" in path.parts
+            or ".tools" in path.parts
         ):
             continue
         text = path.read_text(encoding="utf-8")

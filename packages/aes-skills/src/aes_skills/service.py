@@ -241,7 +241,9 @@ class SkillService:
         dataset_path: str | Path | None = None,
     ) -> dict[str, Any]:
         if dataset_path is None:
-            dataset_path = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "skill_eval_dataset.yaml"
+            from aes_core.resources import fixtures_root
+
+            dataset_path = fixtures_root() / "skill_eval_dataset.yaml"
         dataset = load_eval_dataset(Path(dataset_path))
         if skill_id:
             dataset = _filter_dataset(dataset, skill_id)

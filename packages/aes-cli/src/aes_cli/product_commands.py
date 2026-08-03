@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import subprocess
 import uuid
 from contextlib import contextmanager
@@ -56,12 +57,40 @@ def _default_install_root() -> Path:
     override = __import__("os").environ.get("AES_LAB_HOME")
     if override:
         return Path(override)
+    # Installed runtime: the installer writes a data-dir.txt next to the exe
+    # when the user chose a custom data directory.
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        data_dir_file = exe_dir / "data-dir.txt"
+        if data_dir_file.exists():
+            content = data_dir_file.read_text(encoding="utf-8").strip()
+            if content:
+                return Path(content).expanduser().resolve()
+    # Portable runtime: data lives next to the executable (PORTABLE marker).
+    exe = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
+    if exe is not None:
+        for candidate in (exe.parent, exe.parent / "_internal"):
+            if (candidate / "PORTABLE").exists():
+                return exe.parent
     return Path.home() / ".aes-lab"
 
 
-def _product(mode: str = "standard", install_root: str = ""):
+def _portable_marker() -> bool:
+    exe = Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
+    if exe is None:
+        return False
+    return any(
+        (candidate / "PORTABLE").exists()
+        for candidate in (exe.parent, exe.parent / "_internal")
+    )
+
+
+def _product(mode: str = "", install_root: str = ""):
+    mode = mode or ("portable" if _portable_marker() else "standard")
     root = Path(install_root) if install_root else _default_install_root()
-    web_assets = Path(__file__).resolve().parents[4] / "web" / "dist"
+    from aes_core.resources import web_assets_dir
+
+    web_assets = web_assets_dir()
     return build_product_services(
         install_root=root,
         mode=mode,
@@ -79,8 +108,9 @@ def setup_run(
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     with _errors():
-        services = _product(mode="portable" if portable else "standard", install_root=install_root)
-        result = services.setup_run(mode="portable" if portable else "standard")
+        mode = "portable" if (portable or _portable_marker()) else "standard"
+        services = _product(mode=mode, install_root=install_root)
+        result = services.setup_run(mode=mode)
         _emit(result, as_json)
 
 
@@ -139,37 +169,54 @@ def ui_status(install_root: str = typer.Option("", "--install-root"), as_json: b
 @ui_app.command("open")
 def ui_open(install_root: str = typer.Option("", "--install-root")) -> None:
     with _errors():
+        import webbrowser
+
         state = _product(install_root=install_root).runtime.status()
         port = state.get("api_port") or 8766
-        typer.echo(f"http://127.0.0.1:{port}")
+        url = f"http://127.0.0.1:{port}"
+        typer.echo(url)
+        if state.get("status") == "READY":
+            webbrowser.open(url)
 
 
 # ---------------------------------------------------------------- system
 
 
 @system_app.command("info")
-def system_info(as_json: bool = typer.Option(False, "--json")) -> None:
+def system_info(
+    install_root: str = typer.Option("", "--install-root"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
     with _errors():
+        services = _product(install_root=install_root)
         _emit(
             {
                 "product_version": PRODUCT_VERSION,
                 "schema_version": SCHEMA_VERSION,
-                "mode": _product().dirs.mode,
+                "mode": services.dirs.mode,
+                "install_path": str(services.dirs.install),
+                "data_path": str(services.dirs.data),
             },
             as_json,
         )
 
 
 @system_app.command("health")
-def system_health(as_json: bool = typer.Option(False, "--json")) -> None:
+def system_health(
+    install_root: str = typer.Option("", "--install-root"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
     with _errors():
-        _emit(_product().health.check(), as_json)
+        _emit(_product(install_root=install_root).health.check(), as_json)
 
 
 @system_app.command("diagnostics")
-def system_diagnostics(as_json: bool = typer.Option(False, "--json")) -> None:
+def system_diagnostics(
+    install_root: str = typer.Option("", "--install-root"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
     with _errors():
-        _emit(_product().runtime.diagnostics(), as_json)
+        _emit(_product(install_root=install_root).runtime.diagnostics(), as_json)
 
 
 @system_app.command("support-bundle")
@@ -330,10 +377,12 @@ def release_build(
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     with _errors():
-        repo_root = Path(__file__).resolve().parents[4]
+        from aes_core.resources import repo_root_dev, web_assets_dir
+
+        repo_root = repo_root_dev()
         dist = Path(dist_root) if dist_root else repo_root / "dist"
         backend_bundle = repo_root / "packages" / "aes-api" / "src" / "aes_api"
-        web_assets = repo_root / "web" / "dist"
+        web_assets = web_assets_dir()
         if not web_assets.exists():
             _emit({"status": "BLOCKED", "reason": "web assets not built; run the frontend build first"}, as_json)
             return
@@ -363,7 +412,9 @@ def release_verify(
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
     with _errors():
-        repo_root = Path(__file__).resolve().parents[4]
+        from aes_core.resources import repo_root_dev
+
+        repo_root = repo_root_dev()
         path = Path(manifest_path) if manifest_path else (
             repo_root / "dist" / f"aes-lab-{PRODUCT_VERSION}-windows-x86_64" / "release-manifest.json"
         )
@@ -373,7 +424,9 @@ def release_verify(
 @release_app.command("manifest")
 def release_manifest(as_json: bool = typer.Option(False, "--json")) -> None:
     with _errors():
-        repo_root = Path(__file__).resolve().parents[4]
+        from aes_core.resources import repo_root_dev
+
+        repo_root = repo_root_dev()
         path = repo_root / "dist" / f"aes-lab-{PRODUCT_VERSION}-windows-x86_64" / "release-manifest.json"
         if not path.exists():
             _emit({"status": "NOT_FOUND"}, as_json)
@@ -384,7 +437,9 @@ def release_manifest(as_json: bool = typer.Option(False, "--json")) -> None:
 @release_app.command("compatibility")
 def release_compatibility(as_json: bool = typer.Option(False, "--json")) -> None:
     with _errors():
-        repo_root = Path(__file__).resolve().parents[4]
+        from aes_core.resources import repo_root_dev
+
+        repo_root = repo_root_dev()
         path = repo_root / "dist" / f"aes-lab-{PRODUCT_VERSION}-windows-x86_64" / "compatibility-manifest.json"
         if not path.exists():
             _emit({"status": "NOT_FOUND"}, as_json)
@@ -395,7 +450,9 @@ def release_compatibility(as_json: bool = typer.Option(False, "--json")) -> None
 @release_app.command("sbom")
 def release_sbom(as_json: bool = typer.Option(False, "--json")) -> None:
     with _errors():
-        repo_root = Path(__file__).resolve().parents[4]
+        from aes_core.resources import repo_root_dev
+
+        repo_root = repo_root_dev()
         path = repo_root / "dist" / f"aes-lab-{PRODUCT_VERSION}-windows-x86_64" / "sbom.json"
         if not path.exists():
             _emit({"status": "NOT_FOUND"}, as_json)
@@ -474,8 +531,11 @@ def _uninstall_cli(
         _emit({"status": "COMPLETED", "removed": removed}, as_json)
 
 
-uninstall_app = typer.Typer(help="Uninstall AES Lab (S13)")
-uninstall_app.command("")(_uninstall_cli)
+uninstall_app = typer.Typer(
+    help="Uninstall AES Lab (S13)",
+    invoke_without_command=True,
+)
+uninstall_app.callback()(_uninstall_cli)
 
 
 app = None  # placeholder for import in cli.py

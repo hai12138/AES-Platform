@@ -1,28 +1,126 @@
-# AES Lab — Agent Engineering Standard Laboratory
+# AES Lab 1.0.0
 
-Agent 工程规范与实验平台（个人使用、开源、本地单机运行）。
+AES Lab is a local, open-source Agent Engineering Standard Laboratory. It
+helps you define, validate, evaluate and continuously improve agent
+engineering projects against a standards library that is derived from the
+`ai-agent-book` knowledge base — with every rule, skill and validation result
+kept traceable to its source.
 
-核心链路：
+This README answers what AES Lab is, what it does, which platforms it
+supports, which file to download, how the installer and portable builds
+differ, whether Python/Node/Docker are required, how to start and audit, how
+to connect a Coding Agent, current limitations, and how to back up and
+uninstall.
+
+## Features
+
+* Audit an agent project against the AES standards library and produce
+  actionable gap reports.
+* Evaluate agent behavior with deterministic runtime evaluations and semantic
+  review.
+* Plan and apply controlled, staged project migrations (including worktree
+  isolation).
+* Install Canonical Skills and an MCP server into Coding Agent hosts such as
+  Cursor, Claude Code and Codex.
+* Run a local Web UI and a CLI (`aes` / `aes-lab`) that never require network
+  access for core functionality.
+
+## Supported platforms
+
+* Windows 10 (x86_64) and Windows 11 (x86_64), user-level install without
+  administrator rights.
+* Linux and macOS builds are not part of this 1.0.0 release.
+
+## Which file should I download?
+
+Two artifacts are published for Windows x86_64:
+
+| File | Use |
+| --- | --- |
+| `AES-Lab-1.0.0-win-x64-setup.exe` | Installer: per-user install with a custom data directory, Start Menu/desktop shortcuts, repair, upgrade and uninstall. |
+| `AES-Lab-1.0.0-win-x64-portable.zip` | Portable: unzip and run, no installation, no registry entries, data stays inside the portable folder. |
+
+Verify the SHA-256 checksums published next to the download before first run.
+
+## Do I need Python, Node.js, uv or Docker?
+
+No. The standalone packages bundle the Python runtime, every runtime
+dependency, the compiled web assets and the SQLite components. A clean Windows
+machine needs no Python, Node.js, uv, Docker or Git installation.
+
+## First start
+
+1. Run the installer (or unzip the portable archive).
+2. Start `aes-lab.exe` (or run `aes ui start` from a terminal).
+3. Open http://127.0.0.1:8766 in your browser.
+4. Complete the first-run Setup screen (Session Bootstrap), then the Setup
+   page to initialize the local database.
+
+See [First Run](docs/getting-started/first-run.md) for details.
+
+## Your first audit
+
+From the Dashboard, create a project or point AES Lab at an existing agent
+project, then run an audit:
 
 ```text
-Book → Knowledge → Evidence → Standard → Workflow → Skill → Validator → Project Improvement
+aes audit <project-path>
 ```
 
-权威文档：
+The audit report lists findings per standard rule with traceability back to
+the knowledge source. See [Quick Start](docs/getting-started/quick-start.md)
+and [Project Audit](docs/user-guide/project-audit.md).
 
-* [最终产品与开发方案](docs/product/AES-LAB-FINAL-DEVELOPMENT-PLAN.md)（FROZEN BASELINE）
-* [MILESTONES.md](MILESTONES.md)
-* [AGENTS.md](AGENTS.md)
-* [文档索引](docs/README.md)
+## Connecting a Coding Agent host
 
-开发命令：
+Host integration is opt-in. Detect the host, review the plan, approve, then
+install the Canonical Skills and MCP server:
 
-```bash
-uv sync
-uv run pytest tests/contract
-uv run aes-dev validate-schemas
-uv run aes-dev validate-doc-links
-uv run aes-dev validate-architecture
-uv run aes-dev validate-milestones
-uv run aes-dev validate-traceability-model
+```text
+aes tools detect
+aes tools capabilities <host>
+aes tools integrate <host> --dry-run
+aes tools approve <plan-id> --reason "approved by user"
+aes tools integrate <host>
+aes tools verify <host>
 ```
+
+See [MCP and Coding Agents](docs/user-guide/mcp-and-coding-agents.md).
+
+## Current limitations
+
+* Windows binaries are not Authenticode-signed; SmartScreen or
+  unknown-publisher prompts may appear.
+* Coding Agent hosts are currently verified at fixture level
+  (`FIXTURE_VERIFIED_ONLY`); model-backed host validation is documented per
+  host in [docs/integrations](docs/integrations/).
+* The `v1.0.0` release tag has not been created yet; artifacts are release
+  candidates for final acceptance.
+
+## Backup and uninstall
+
+Create a backup, verify it, and restore it when needed:
+
+```text
+aes backup create
+aes backup list
+aes backup verify <backup-id>
+aes backup restore <backup-id> --approved
+```
+
+Uninstalling keeps your data directory by default:
+
+```text
+aes uninstall --mode REMOVE_APPLICATION_KEEP_DATA --approved
+```
+
+See [Backup and Restore](docs/operations/backup-and-restore.md) and
+[Uninstall](docs/operations/uninstall.md).
+
+## More documentation
+
+* [Getting started](docs/getting-started/installation.md)
+* [User guide](docs/user-guide/project-audit.md)
+* [Integrations](docs/integrations/cursor.md)
+* [Operations](docs/operations/backup-and-restore.md)
+* [Troubleshooting](docs/troubleshooting/startup.md)

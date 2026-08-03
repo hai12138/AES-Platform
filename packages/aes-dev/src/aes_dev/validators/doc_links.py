@@ -19,6 +19,9 @@ def validate_doc_links(root: Path) -> list[str]:
         and ".venv" not in path.parts
         and "node_modules" not in path.parts
         and "__pycache__" not in path.parts
+        and "dist" not in path.parts
+        and "build" not in path.parts
+        and ".tools" not in path.parts
     )
     for path in md_files:
         try:

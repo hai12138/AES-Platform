@@ -51,6 +51,9 @@ members = [
     "packages/aes-cli",
 ]
 
+[dependency-groups]
+dev = ["pyinstaller>=6.14"]
+
 [tool.uv.sources]
 aes-dev = { workspace = true }
 aes-core = { workspace = true }
@@ -75,6 +78,7 @@ testpaths = ["tests"]
 addopts = "-q -m \"not network\""
 markers = [
     "network: opt-in real-network integration tests (run with -m network)",
+    "acceptance: packaging/release acceptance tests (skipped when artifacts absent)",
 ]
 
 [tool.ruff]

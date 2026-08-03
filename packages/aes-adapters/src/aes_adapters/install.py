@@ -194,7 +194,13 @@ class TransactionalInstaller:
                 try:
                     import json as _json
 
-                    structured_value = _json.loads(entry["content"])
+                    parsed = _json.loads(entry["content"])
+                    structured_value = parsed
+                    # The plan carries the full document; the merge key
+                    # addresses the leaf value that must be written.
+                    for key in entry.get("merge_key", []):
+                        if isinstance(structured_value, dict):
+                            structured_value = structured_value.get(key, {})
                 except ValueError:
                     structured_value = {"command": "aes", "args": ["mcp", "serve", "--transport", "stdio"]}
                 staged.append(
@@ -257,7 +263,12 @@ class Uninstaller:
                     backups = BackupManager(self.backup_root)
                     backups.backup(path)
                     if not dry_run:
-                        atomic_write_text(path, updated)
+                        if updated.strip() == "":
+                            # The file contained only the AES managed block:
+                            # remove it instead of leaving an empty file.
+                            path.unlink(missing_ok=True)
+                        else:
+                            atomic_write_text(path, updated)
                     block_removals.append(str(path))
         if dry_run:
             return {

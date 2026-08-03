@@ -56,7 +56,9 @@ def _open_storage(config: RuntimeConfig):
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[4]
+    from aes_core.resources import repo_root_dev
+
+    return repo_root_dev()
 
 
 def _default_dataset():
