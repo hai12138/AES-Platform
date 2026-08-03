@@ -16,6 +16,7 @@ dependencies = [
     "aes-skills",
     "aes-mcp",
     "aes-adapters",
+    "aes-migration",
     "aes-storage",
     "typer>=0.12",
 ]

@@ -1,0 +1,4 @@
+template_id: coding-agent
+version: 1.0.0
+supported_profiles: [coding-agent]
+supported_languages: [python]

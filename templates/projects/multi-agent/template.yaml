@@ -1,0 +1,4 @@
+template_id: multi-agent
+version: 1.0.0
+supported_profiles: [multi-agent]
+supported_languages: [python]

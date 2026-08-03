@@ -1,0 +1,4 @@
+template_id: high-risk-agent
+version: 1.0.0
+supported_profiles: [high-risk-agent]
+supported_languages: [python]

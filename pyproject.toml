@@ -18,6 +18,7 @@ dependencies = [
     "aes-skills",
     "aes-mcp",
     "aes-adapters",
+    "aes-migration",
     "aes-cli",
 ]
 
@@ -44,6 +45,7 @@ members = [
     "packages/aes-skills",
     "packages/aes-mcp",
     "packages/aes-adapters",
+    "packages/aes-migration",
     "packages/aes-cli",
 ]
 
@@ -62,6 +64,7 @@ aes-workflows = { workspace = true }
 aes-skills = { workspace = true }
 aes-mcp = { workspace = true }
 aes-adapters = { workspace = true }
+aes-migration = { workspace = true }
 aes-cli = { workspace = true }
 
 [tool.pytest.ini_options]

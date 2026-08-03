@@ -1,0 +1,4 @@
+template_id: base-agent
+version: 1.0.0
+supported_profiles: [base-agent]
+supported_languages: [python]

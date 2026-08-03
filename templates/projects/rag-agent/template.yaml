@@ -1,0 +1,4 @@
+template_id: rag-agent
+version: 1.0.0
+supported_profiles: [rag-agent]
+supported_languages: [python]

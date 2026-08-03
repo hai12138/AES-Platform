@@ -1,0 +1,4 @@
+template_id: tool-agent
+version: 1.0.0
+supported_profiles: [tool-agent]
+supported_languages: [python]

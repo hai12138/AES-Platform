@@ -73,6 +73,12 @@ from aes_skills.storage.repository import SkillRepository
 from aes_adapters.service import IntegrationService
 from aes_adapters.storage.repository import HostAdapterRepository
 from aes_cli.host_commands import adapters_app, mcp_app, tools_app
+from aes_cli.project_commands import (
+    experience_app,
+    migrate_app,
+    project_app,
+    worktree_app,
+)
 from aes_cli.retrieval_projectors import (
     ExperimentProjector,
     ExperimentResultProjector,
@@ -101,8 +107,8 @@ retrieval_app = typer.Typer(help="Retrieval evaluation")
 app.add_typer(retrieval_app, name="retrieval")
 retrieval_dataset_app = typer.Typer(help="Retrieval evaluation datasets")
 retrieval_app.add_typer(retrieval_dataset_app, name="dataset")
-project_app = typer.Typer(help="Project Inspector and Static Validator")
-app.add_typer(project_app, name="project")
+# `aes project` group: S8 inspector commands (below) and S12 creation/baseline
+# commands share the project_app imported from aes_cli.project_commands.
 evaluate_app = typer.Typer(help="Runtime Evaluation (S9)")
 app.add_typer(evaluate_app, name="evaluate")
 evaluate_dataset_app = typer.Typer(help="Evaluation datasets")
@@ -116,6 +122,10 @@ app.add_typer(skills_app, name="skills")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(tools_app, name="tools")
 app.add_typer(adapters_app, name="adapters")
+app.add_typer(project_app, name="project")
+app.add_typer(migrate_app, name="migrate")
+app.add_typer(worktree_app, name="worktree")
+app.add_typer(experience_app, name="experience")
 
 
 def _runtime() -> RuntimeConfig:

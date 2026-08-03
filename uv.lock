@@ -19,6 +19,7 @@ members = [
     "aes-knowledge",
     "aes-lab",
     "aes-mcp",
+    "aes-migration",
     "aes-skills",
     "aes-standards",
     "aes-storage",
@@ -79,6 +80,7 @@ dependencies = [
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
     { name = "aes-mcp" },
+    { name = "aes-migration" },
     { name = "aes-skills" },
     { name = "aes-standards" },
     { name = "aes-storage" },
@@ -97,6 +99,7 @@ requires-dist = [
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
     { name = "aes-mcp", editable = "packages/aes-mcp" },
+    { name = "aes-migration", editable = "packages/aes-migration" },
     { name = "aes-skills", editable = "packages/aes-skills" },
     { name = "aes-standards", editable = "packages/aes-standards" },
     { name = "aes-storage", editable = "packages/aes-storage" },
@@ -226,6 +229,7 @@ dependencies = [
     { name = "aes-inspector" },
     { name = "aes-knowledge" },
     { name = "aes-mcp" },
+    { name = "aes-migration" },
     { name = "aes-skills" },
     { name = "aes-standards" },
     { name = "aes-storage" },
@@ -245,6 +249,7 @@ requires-dist = [
     { name = "aes-inspector", editable = "packages/aes-inspector" },
     { name = "aes-knowledge", editable = "packages/aes-knowledge" },
     { name = "aes-mcp", editable = "packages/aes-mcp" },
+    { name = "aes-migration", editable = "packages/aes-migration" },
     { name = "aes-skills", editable = "packages/aes-skills" },
     { name = "aes-standards", editable = "packages/aes-standards" },
     { name = "aes-storage", editable = "packages/aes-storage" },
@@ -283,6 +288,31 @@ requires-dist = [
     { name = "aes-validator", editable = "packages/aes-validator" },
     { name = "aes-workflows", editable = "packages/aes-workflows" },
     { name = "mcp", specifier = ">=1.14.0" },
+]
+
+[[package]]
+name = "aes-migration"
+version = "0.1.0"
+source = { editable = "packages/aes-migration" }
+dependencies = [
+    { name = "aes-core" },
+    { name = "aes-evaluation" },
+    { name = "aes-inspector" },
+    { name = "aes-standards" },
+    { name = "aes-storage" },
+    { name = "aes-validator" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aes-core", editable = "packages/aes-core" },
+    { name = "aes-evaluation", editable = "packages/aes-evaluation" },
+    { name = "aes-inspector", editable = "packages/aes-inspector" },
+    { name = "aes-standards", editable = "packages/aes-standards" },
+    { name = "aes-storage", editable = "packages/aes-storage" },
+    { name = "aes-validator", editable = "packages/aes-validator" },
+    { name = "pyyaml" },
 ]
 
 [[package]]
