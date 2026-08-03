@@ -117,7 +117,9 @@ class ReleaseBuilder:
                 "schema_changes": ["0013"],
                 "security_changes": [],
                 "compatibility_changes": [],
-                "known_issues": [],
+                "known_issues": [
+                    "Windows binaries are not Authenticode-signed; SmartScreen or unknown-publisher prompts may appear"
+                ],
             },
         }
         unsigned_payload = dict(manifest)
@@ -204,6 +206,27 @@ class ReleaseBuilder:
             "downgrade_path": ["1.0.0"],
             "runtime_verified": runtime_verified,
             "status": "SUPPORTED" if runtime_verified else "BUILD_CONFIGURED_NOT_RUNTIME_VERIFIED",
+            "signing_status": "UNSIGNED_STABLE_BUILD_WITH_PUBLISHED_SHA256",
+            "coding_agent_hosts": {
+                "claude-code": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
+                "codex": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
+                "cursor": {
+                    "status": "FIXTURE_VERIFIED_ONLY",
+                    "version": "3.12.17",
+                    "verified": [
+                        "version_resolve",
+                        "surface_detection",
+                        "integration_plan",
+                        "transactional_install",
+                        "verify",
+                        "uninstall",
+                    ],
+                    "note": "real CLI version detected; model-backed stages not executed",
+                },
+                "github-copilot": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
+                "gemini-cli": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
+            },
+            "windows_verified": "11 x86_64 (local isolated acceptance); 10 x86_64 not verified",
         }
 
 
