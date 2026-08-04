@@ -119,6 +119,7 @@ def test_wait_for_health_timeout() -> None:
 def test_single_instance_reuses_existing_instance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
     monkeypatch.setattr(launcher_mod.webbrowser, "open", lambda url: opened.append(url))
+    monkeypatch.setattr(launcher_mod, "wait_for_health", lambda url, timeout: True)
     install = tmp_path / "install"
     dirs = launcher_mod.resolve_dirs(install_root=install)
     dirs.ensure()
@@ -127,6 +128,29 @@ def test_single_instance_reuses_existing_instance(tmp_path: Path, monkeypatch: p
     config = LauncherConfig(port=7777, install_root=str(install), open_browser=True)
     assert Launcher(config)._run() == 0
     assert opened and opened[0] == "http://127.0.0.1:7777"
+
+
+def test_stale_lock_alive_pid_not_serving_is_recovered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A PID being alive is not proof the backend serves the port (Windows
+    # recycles PIDs); the launcher must recover the lock and continue startup.
+    monkeypatch.setattr(launcher_mod.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr(launcher_mod, "wait_for_health", lambda url, timeout: False)
+
+    def _stop_before_heavy_startup(**kwargs):
+        raise LauncherError(code="TEST_STOP", message="stop before heavy startup", log_path="")
+
+    monkeypatch.setattr(launcher_mod, "build_product_services", _stop_before_heavy_startup)
+    install = tmp_path / "install"
+    dirs = launcher_mod.resolve_dirs(install_root=install)
+    dirs.ensure()
+    pm = ProcessManager(dirs.runtime)
+    assert pm.acquire(port=7777)
+    port = _free_port()
+    config = LauncherConfig(port=port, install_root=str(install), open_browser=False)
+    with pytest.raises(LauncherError) as excinfo:
+        Launcher(config)._run()
+    assert excinfo.value.code == "TEST_STOP"
+    assert not pm.read_lock(), "stale lock must be recovered"
 
 
 def test_port_in_use_fails(tmp_path: Path) -> None:
@@ -233,21 +257,31 @@ def test_backend_exit_after_ready_logs_and_returns(tmp_path: Path, monkeypatch: 
 
 
 def test_launcher_log_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The launcher must never write secrets to launcher.log; simulate a secret
-    # present in the environment and assert it stays out of the log.
+    # The launcher must never write secrets to launcher.log. Flow a fake
+    # credential through the real failure-logging path (banner + port-in-use
+    # error) with the secret present in the environment and in the data root
+    # path, then assert it stays out of the log.
     # Built from parts so the secret pattern does not appear in the test source.
     secret = "sk-" + "0123456789abcdefghijklmnop"
-    monkeypatch.setenv("AES_LAB_HOME", str(tmp_path / "install"))
+    secret_dir = tmp_path / f"install-{secret}"
+    monkeypatch.setenv("AES_LAB_HOME", str(secret_dir))
     monkeypatch.setenv("AES_API_KEY", secret)
-    launcher = Launcher(LauncherConfig(port=8899, install_root=str(tmp_path / "install")))
-    dirs = launcher_mod.resolve_dirs(install_root=str(tmp_path / "install"))
+    launcher = Launcher(LauncherConfig(port=8899, install_root=str(secret_dir)))
+    dirs = launcher_mod.resolve_dirs(install_root=str(secret_dir))
     launcher._setup_logging(dirs)
     launcher._log_banner()
+    try:
+        launcher._fail("LAUNCH_PORT_IN_USE", "port 8899 is already in use", "hint text")
+    except LauncherError:
+        pass
     for handler in launcher._log.handlers:
         handler.flush()
     content = (dirs.logs / "launcher.log").read_text(encoding="utf-8")
     assert secret not in content
     assert "sk-" not in content
+    # The log must still carry the diagnostics a user needs.
+    assert "AES Lab" in content
+    assert "port 8899 is already in use" in content
 
 
 # ---------------------------------------------------------------- normal start (subprocess)

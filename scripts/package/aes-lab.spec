@@ -81,6 +81,10 @@ for _package in FIRST_PARTY_PACKAGES + THIRD_PARTY_PACKAGES:
     binaries += _binaries
     hiddenimports += _hidden
 
+# The windowed launcher EXE shares this analysis's PYZ; make its entry module
+# an explicit dependency so it is never dropped by collect_all reordering.
+hiddenimports += ["aes_api.launcher"]
+
 # --- Runtime resources -----------------------------------------------------
 # Tree objects are passed to COLLECT directly (they are not (src, dest)
 # tuples and must not be fed into Analysis.datas).

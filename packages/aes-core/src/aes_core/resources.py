@@ -107,9 +107,11 @@ def resolve_web_dist_path() -> Path:
             bundle / _RESOURCE_DIR_NAME / "web",
         )
     else:
+        # Only the Vite *output* directory is valid built assets; the source
+        # web/ (index.html referencing /src/main.tsx) would render a broken
+        # page and must not be treated as a built artifact.
         candidates = (
             repo_root_dev() / "web" / "dist",
-            repo_root_dev() / "web",
         )
     for candidate in candidates:
         if (candidate / "index.html").is_file():

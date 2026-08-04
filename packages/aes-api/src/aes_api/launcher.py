@@ -43,11 +43,23 @@ DEFAULT_PORT = 8766
 HEALTH_TIMEOUT_SECONDS = 60.0
 HEALTH_POLL_INTERVAL = 0.25
 HEALTH_REQUEST_TIMEOUT = 2.0
+# Short probe used when reusing a supposedly-live instance: if the recorded
+# port does not actually serve health within this window, the lock is stale.
+REUSE_HEALTH_TIMEOUT = 1.5
 
 LAUNCHER_LOG = "launcher.log"
 BACKEND_LOG = "backend.log"
 
 LAUNCHER_LOGGER = "aes_launcher"
+
+# Set (any value) to suppress the modal error dialog; used by tests and
+# automated runs. Errors then go to stderr (when attached).
+NO_DIALOG_ENV = "AES_LAB_NO_DIALOG"
+
+# Loopback health probe that never goes through a system HTTP proxy: a proxy
+# configured for the whole machine would otherwise reject 127.0.0.1 and turn a
+# healthy backend into a false LAUNCH_HEALTH_TIMEOUT.
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class LauncherError(Exception):
@@ -108,11 +120,15 @@ def resolve_data_root(*, install_root: str = "") -> Path:
 
 
 def wait_for_health(url: str, timeout: float) -> bool:
-    """Poll ``/api/v1/health`` until it returns 200 or ``timeout`` elapses."""
+    """Poll ``/api/v1/health`` until it returns 200 or ``timeout`` elapses.
+
+    Uses a proxy-bypassing opener so corporate/system proxy settings cannot
+    turn a healthy loopback backend into a false timeout.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(
+            with _LOOPBACK_OPENER.open(
                 f"{url}/api/v1/health", timeout=HEALTH_REQUEST_TIMEOUT
             ) as response:
                 if response.status == 200:
@@ -151,18 +167,25 @@ class Launcher:
         logger.propagate = False
         self._log = logger
 
-        # Backend (uvicorn + product) logs go to backend.log; the launcher's own
-        # logger does not propagate into it.
+        # Backend (uvicorn + product) logs go to backend.log. Attach to the
+        # root logger without wiping handlers that imported libraries may have
+        # configured; the launcher's own logger does not propagate into it.
         backend_handler = logging.FileHandler(self.backend_log_path, encoding="utf-8")
         backend_handler.setFormatter(
             logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
         )
         root = logging.getLogger()
-        root.handlers.clear()
+        previous = getattr(self, "_backend_handler", None)
+        if previous is not None and previous in root.handlers:
+            root.removeHandler(previous)
+            previous.close()
         root.addHandler(backend_handler)
-        root.setLevel(logging.WARNING)
+        root.setLevel(logging.INFO)
+        self._backend_handler = backend_handler
         for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
-            logging.getLogger(name).setLevel(logging.INFO)
+            backend_logger = logging.getLogger(name)
+            backend_logger.setLevel(logging.INFO)
+            backend_logger.propagate = True
 
     def _log_banner(self) -> None:
         log = self._log
@@ -197,7 +220,8 @@ class Launcher:
             f"日志：{exc.log_path}\n"
             f"\n建议：\n{exc.hint or '查看日志文件确认具体原因。'}\n"
         )
-        if os.name == "nt":
+        # Tests and automation set AES_LAB_NO_DIALOG to avoid a blocking modal.
+        if os.name == "nt" and not os.environ.get(NO_DIALOG_ENV):
             try:
                 import ctypes
 
@@ -252,17 +276,31 @@ class Launcher:
         process_manager = ProcessManager(dirs.runtime)
 
         # 1. single instance: reuse a live instance instead of starting twice.
+        # A PID being alive is not proof the backend serves the recorded port
+        # (Windows recycles PIDs); verify with a short health probe first.
         lock = process_manager.read_lock()
         if lock is not None:
             pid, locked_port = lock
             if process_manager._pid_alive(pid):
-                log.info("another instance is running (pid=%s); opening browser and exiting", pid)
-                url = f"http://{self.config.host}:{locked_port or self.config.port}"
-                if self.config.open_browser:
-                    webbrowser.open(url)
-                return 0
-            log.info("recovering stale lock (pid=%s no longer alive)", pid)
-            process_manager.lock_path.unlink(missing_ok=True)
+                reuse_port = locked_port or self.config.port
+                reuse_url = f"http://{self.config.host}:{reuse_port}"
+                if wait_for_health(reuse_url, timeout=REUSE_HEALTH_TIMEOUT):
+                    log.info(
+                        "another instance is running (pid=%s); opening browser and exiting",
+                        pid,
+                    )
+                    if self.config.open_browser:
+                        webbrowser.open(reuse_url)
+                    return 0
+                log.info(
+                    "lock pid=%s alive but port %s not serving; recovering stale lock",
+                    pid,
+                    reuse_port,
+                )
+                process_manager.lock_path.unlink(missing_ok=True)
+            else:
+                log.info("recovering stale lock (pid=%s no longer alive)", pid)
+                process_manager.lock_path.unlink(missing_ok=True)
 
         # 2. port check: a foreign process must not silently steal our port.
         if not process_manager.port_free(self.config.port):
@@ -298,8 +336,16 @@ class Launcher:
             services, session_store=SessionStore(), web_assets_dir=services.web_assets_dir
         )
 
+        # log_config=None keeps uvicorn's loggers propagating to the root
+        # backend.log handler; the default dictConfig would replace them with a
+        # stderr StreamHandler that is None in a windowed build (dropping every
+        # uvicorn diagnostic from backend.log).
         uvicorn_config = uvicorn.Config(
-            app, host=self.config.host, port=self.config.port, log_level="info"
+            app,
+            host=self.config.host,
+            port=self.config.port,
+            log_level="info",
+            log_config=None,
         )
         server = uvicorn.Server(uvicorn_config)
         server_thread = threading.Thread(target=server.run, name="aes-backend", daemon=True)
