@@ -423,10 +423,13 @@ class E2Service:
             for f in audit["findings"]
             if f["status"] not in _NO_ACTION_STATUSES
         )
+        # Only decisions on actionable findings count (legacy rows on
+        # PASS/EXEMPTED/NOT_APPLICABLE findings must not reduce pending).
         reviewed = sum(
             1
             for f in audit["findings"]
-            if decisions.get(f["finding_id"]) is not None
+            if f["status"] not in _NO_ACTION_STATUSES
+            and decisions.get(f["finding_id"]) is not None
         )
         return max(0, requires_action - reviewed)
 
