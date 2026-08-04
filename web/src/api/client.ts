@@ -121,4 +121,5 @@ export const api = {
     request<{ initialized: boolean; product_version: string; mode: string; health: string }>(
       "/setup/status",
     ),
+  diagnostics: () => request<Record<string, unknown>>("/system/diagnostics"),
 };

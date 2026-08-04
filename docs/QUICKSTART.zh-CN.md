@@ -35,9 +35,9 @@
 
 | Artifact 名称 | 内容 |
 | --- | --- |
-| `AES-Lab-v1.0.0-rc.3-Experience-Windows-Portable` | 便携版 zip |
-| `AES-Lab-v1.0.0-rc.3-Experience-Windows-Installer` | 安装器 exe |
-| `AES-Lab-v1.0.0-rc.3-Experience-Metadata` | SHA-256 校验和、体验 Manifest、构建信息 |
+| `AES-Lab-v1.0.0-rc.4-E1-Windows-Portable` | 便携版 zip |
+| `AES-Lab-v1.0.0-rc.4-E1-Windows-Installer` | 安装器 exe |
+| `AES-Lab-v1.0.0-rc.4-E1-Metadata` | SHA-256 校验和、体验 Manifest、构建信息 |
 
 > 提示：Artifact 会过期（默认保留 7 天）。下载后建议立即归档，并在体验
 > 记录中保存 Artifact 的 Commit SHA。
@@ -47,8 +47,8 @@
 从 Metadata Artifact 中下载 `SHA256SUMS.txt`，在 PowerShell 中执行：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-setup.exe -Algorithm SHA256
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip -Algorithm SHA256
 ```
 
 将输出与 `SHA256SUMS.txt` 逐字比对。不一致时不要安装或解压，并按
@@ -58,7 +58,7 @@ Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-portable.zip -Algorithm SHA256
 
 ### 安装
 
-双击 `AES-Lab-1.0.0-rc.3-win-x64-setup.exe`：
+双击 `AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe`：
 
 1. 选择安装目录（默认 `%LOCALAPPDATA%\Programs\AES-Lab`，无需管理员权限）；
 2. 选择数据目录（默认 `%LOCALAPPDATA%\AES-Lab\Data`）；
@@ -98,12 +98,12 @@ aes uninstall --mode REMOVE_APPLICATION_KEEP_DATA --approved
 
 ### 解压
 
-将 `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` 解压到任意目录，例如
+将 `AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip` 解压到任意目录，例如
 `%USERPROFILE%\Tools\AES-Lab`。
 
 ### 启动
 
-* 双击目录内的 `aes-lab.exe`；或
+* 双击目录内的 `aes-lab-launcher.exe`（自动启动后端并打开浏览器）；或
 * 在终端运行：
 
 ```text

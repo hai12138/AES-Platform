@@ -65,3 +65,75 @@ def test_packaged_fixtures_fallback_to_tests(tmp_path: Path, monkeypatch: pytest
 def test_module_importable_without_pyinstaller() -> None:
     module = importlib.import_module("aes_core.resources")
     assert callable(module.resources_root)
+
+
+# ---------------------------------------------------------------- resolve_web_dist_path (E1)
+
+
+def test_resolve_web_dist_path_dev_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Dev checkout: repo_root/web/dist holds index.html.
+    repo = tmp_path / "repo"
+    (repo / "web" / "dist").mkdir(parents=True)
+    (repo / "web" / "dist" / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(resources, "repo_root_dev", lambda: repo)
+    assert resources.resolve_web_dist_path() == repo / "web" / "dist"
+
+
+def test_resolve_web_dist_path_override_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    override = tmp_path / "custom-web"
+    override.mkdir(parents=True)
+    (override / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setenv(resources.WEB_ASSETS_ENV, str(override))
+    assert resources.resolve_web_dist_path() == override
+
+
+def test_resolve_web_dist_path_packaged_contents_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PyInstaller spec ships the *contents* of web/dist under resources/web.
+    bundle = tmp_path / "_internal"
+    (bundle / "resources" / "web").mkdir(parents=True)
+    (bundle / "resources" / "web" / "index.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    try:
+        assert resources.resolve_web_dist_path() == bundle / "resources" / "web"
+    finally:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+
+def test_resolve_web_dist_path_packaged_nested_dist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Also accept a nested resources/web/dist layout.
+    bundle = tmp_path / "_internal"
+    (bundle / "resources" / "web" / "dist").mkdir(parents=True)
+    (bundle / "resources" / "web" / "dist" / "index.html").write_text(
+        "<html></html>", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    try:
+        assert resources.resolve_web_dist_path() == bundle / "resources" / "web" / "dist"
+    finally:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+
+
+def test_resolve_web_dist_path_missing_returns_best_guess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # When the build is incomplete the resolver returns the packaged layout so
+    # callers can produce a precise "web assets missing" error.
+    bundle = tmp_path / "_internal"
+    (bundle / "resources").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    try:
+        result = resources.resolve_web_dist_path()
+        assert result == bundle / "resources" / "web"
+        assert not (result / "index.html").exists()
+    finally:
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.delattr(sys, "_MEIPASS", raising=False)

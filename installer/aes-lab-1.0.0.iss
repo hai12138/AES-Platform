@@ -14,15 +14,15 @@
 
 #define AppName "AES Lab"
 #ifndef AppVersion
-#define AppVersion "1.0.0-rc.3"
+#define AppVersion "1.0.0-rc.4"
 #endif
 #define AppPublisher "AES Lab"
 #define AppId "{{F2C0B2E9-2D1A-4A6E-8C44-AESLAB1D0V01}"
 #ifndef SourceDir
-#define SourceDir "..\dist\standalone\AES-Lab-1.0.0-rc.3-win-x64"
+#define SourceDir "..\dist\standalone\AES-Lab-1.0.0-rc.4-win-x64"
 #endif
 #ifndef OutputBaseFilename
-#define OutputBaseFilename "AES-Lab-1.0.0-rc.3-win-x64-setup"
+#define OutputBaseFilename "AES-Lab-1.0.0-rc.4-win-x64-setup"
 #endif
 #define OutputDir "..\dist"
 
@@ -48,7 +48,7 @@ SetupLogging=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\aes-lab.exe
+UninstallDisplayIcon={app}\aes-lab-launcher.exe
 UninstallDisplayName={#AppName} {#AppVersion}
 CloseApplications=no
 ChangesEnvironment=no
@@ -69,8 +69,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "data,*.log"
 
 [Icons]
-Name: "{autoprograms}\AES Lab\AES Lab"; Filename: "{app}\aes-lab.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
-Name: "{autodesktop}\AES Lab"; Filename: "{app}\aes-lab.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\AES Lab\AES Lab"; Filename: "{app}\aes-lab-launcher.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
+Name: "{autodesktop}\AES Lab"; Filename: "{app}\aes-lab-launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [UninstallDelete]
 ; Remove the runtime-generated data-dir pointer (not tracked by [Files]);

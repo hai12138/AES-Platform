@@ -21,6 +21,44 @@ RUNTIME_STATES = (
 )
 
 
+def _windows_pid_alive(pid: int) -> bool:
+    """Windows-safe process-alive probe (no ``os.kill`` side effects).
+
+    ``os.kill(pid, 0)`` is unreliable on Windows (it can raise transient
+    WinError 87 races against a terminating process). Probe instead with
+    ``OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`` +
+    ``GetExitCodeProcess`` and treat ``ERROR_ACCESS_DENIED`` as "exists".
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, wintypes.DWORD(pid))
+    if not handle:
+        # The process exists but we may not be allowed to query it.
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED
+    try:
+        exit_code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return True
+        return exit_code.value == STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 @dataclass
 class RuntimeState:
     status: str = "STOPPED"
@@ -83,6 +121,8 @@ class ProcessManager:
     def _pid_alive(pid: int) -> bool:
         if pid <= 0:
             return False
+        if os.name == "nt":
+            return _windows_pid_alive(pid)
         try:
             os.kill(pid, 0)
             return True

@@ -19,6 +19,10 @@ import sys
 from pathlib import Path
 
 RESOURCE_ROOT_ENV = "AES_LAB_RESOURCE_ROOT"
+# Optional override that points directly at the directory holding the built
+# web assets (index.html). Used by tests and by portable deployments that keep
+# web assets outside the frozen bundle.
+WEB_ASSETS_ENV = "AES_LAB_WEB_ASSETS_DIR"
 _RESOURCE_DIR_NAME = "resources"
 
 
@@ -78,12 +82,45 @@ def templates_root() -> Path:
     return resource_path("templates")
 
 
+def resolve_web_dist_path() -> Path:
+    """Resolve the directory that contains the built web assets (``index.html``).
+
+    Unified resolver covering every deployment shape in one place:
+
+    1. ``AES_LAB_WEB_ASSETS_DIR`` environment override (tests / portable
+       deployments that keep web assets outside the bundle);
+    2. packaged runtime (PyInstaller onedir / one-file): the bundle root
+       (``sys._MEIPASS`` in onedir, executable directory otherwise), checking
+       ``resources/web/dist`` and then ``resources/web`` — the PyInstaller spec
+       ships the *contents* of ``web/dist`` under ``resources/web``;
+    3. development repository: ``web/dist`` (Vite output) and then ``web``.
+
+    The returned path may not exist yet (callers validate ``index.html``).
+    """
+    override = os.environ.get(WEB_ASSETS_ENV)
+    if override:
+        return Path(override).expanduser().resolve()
+    bundle = bundle_root()
+    if packaged_mode():
+        candidates = (
+            bundle / _RESOURCE_DIR_NAME / "web" / "dist",
+            bundle / _RESOURCE_DIR_NAME / "web",
+        )
+    else:
+        candidates = (
+            repo_root_dev() / "web" / "dist",
+            repo_root_dev() / "web",
+        )
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate
+    # Last resort: the packaged layout even when the build is incomplete.
+    return bundle / _RESOURCE_DIR_NAME / "web"
+
+
 def web_assets_dir() -> Path:
     """Built web assets (directory containing ``index.html``)."""
-    dist = resource_path("web", "dist")
-    if dist.is_dir():
-        return dist
-    return resource_path("web")
+    return resolve_web_dist_path()
 
 
 def fixtures_root() -> Path:

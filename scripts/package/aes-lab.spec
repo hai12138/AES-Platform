@@ -147,6 +147,23 @@ analysis = Analysis(
 
 pyz = PYZ(analysis.pure)
 
+# The windowed launcher shares the same runtime bundle (onedir), so its EXE
+# only needs its entry script embedded: the module graph (pyz) and every
+# binary/data are already provided by the main analysis below.
+launcher_analysis = Analysis(
+    [str(REPO_ROOT / "scripts" / "package" / "launcher_entry.py")],
+    pathex=_pathex,
+    binaries=[],
+    datas=[],
+    hiddenimports=[],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+
 exe_aes = EXE(
     pyz,
     analysis.scripts,
@@ -183,9 +200,28 @@ exe_aes_lab = EXE(
     entitlements_file=None,
 )
 
+exe_aes_lab_launcher = EXE(
+    pyz,
+    launcher_analysis.scripts,
+    [],
+    exclude_binaries=True,
+    name="aes-lab-launcher",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+
 collect = COLLECT(
     exe_aes,
     exe_aes_lab,
+    exe_aes_lab_launcher,
     analysis.binaries,
     analysis.datas,
     *resource_trees,

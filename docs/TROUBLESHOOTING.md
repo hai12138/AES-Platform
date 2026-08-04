@@ -103,7 +103,7 @@ uv --version
 * **检查命令**：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe -Algorithm SHA256
 ```
 
 * **解决步骤**：核对 SHA-256 与 `SHA256SUMS.txt` 一致后，选择“更多信息 →
@@ -323,7 +323,7 @@ aes system support-bundle --target <输出目录>
 * **检查命令**：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip -Algorithm SHA256
 ```
 
 * **解决步骤**：不要安装/解压；重新从 Actions Artifact 下载并再次校验；

@@ -1,4 +1,4 @@
-# AES Lab 1.0.0-rc.3
+# AES Lab 1.0.0-rc.4
 
 AES Lab is a local, open-source Agent Engineering Standard Laboratory. It
 helps you define, validate, evaluate and continuously improve agent
@@ -37,8 +37,8 @@ Two artifacts are published for Windows x86_64:
 
 | File | Use |
 | --- | --- |
-| `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` | Installer (RC3): per-user install with a custom data directory, Start Menu/desktop shortcuts, repair, upgrade and uninstall. |
-| `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` | Portable (RC3): unzip and run, no installation, no registry entries, data stays inside the portable folder. |
+| `AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe` | Installer (RC4 E1): per-user install with a custom data directory, Start Menu/desktop shortcuts, repair, upgrade and uninstall. |
+| `AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip` | Portable (RC4 E1): unzip and run, no installation, no registry entries, data stays inside the portable folder. |
 
 Verify the SHA-256 checksums published next to the download before first run.
 
@@ -51,10 +51,16 @@ machine needs no Python, Node.js, uv, Docker or Git installation.
 ## First start
 
 1. Run the installer (or unzip the portable archive).
-2. Start `aes-lab.exe` (or run `aes ui start` from a terminal).
+2. Double-click **AES Lab** (Installer shortcut) or `aes-lab-launcher.exe`
+   (portable folder). The launcher starts the backend, waits for the health
+   check, opens your default browser and keeps running. Alternatively run
+   `aes ui start` from a terminal.
 3. Open http://127.0.0.1:8766 in your browser.
 4. Complete the first-run Setup screen (Session Bootstrap), then the Setup
    page to initialize the local database.
+
+Startup logs live in `data\logs` (`launcher.log` and `backend.log`); failures
+surface as an error dialog instead of a silent exit.
 
 See [First Run](docs/getting-started/first-run.md) for details.
 
@@ -100,7 +106,7 @@ See [MCP and Coding Agents](docs/user-guide/mcp-and-coding-agents.md).
   (`FIXTURE_VERIFIED_ONLY`); model-backed host validation is documented per
   host in [docs/integrations](docs/integrations/).
 * The `v1.0.0` release tag has not been created yet; the current artifacts are
-  Release Candidate 3 (`v1.0.0-rc.3`) for public download verification.
+  Release Candidate 4 (`v1.0.0-rc.4`) for public download verification.
 
 ## Backup and uninstall
 

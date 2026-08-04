@@ -1,4 +1,4 @@
-# AES Lab 1.0.0-rc.3（Experience Build）
+# AES Lab 1.0.0-rc.4（Experience Build）
 
 > 当前分发状态：**NON_STABLE_EXPERIENCE_BUILD（非稳定体验构建）**。
 > Stable 发布流程已暂停；这不是正式发布，也不是 Stable 版本。请勿将本体验
@@ -14,11 +14,11 @@ AES Lab 是一个本地运行、开源的 Agent 工程标准实验室。它帮�
 
 ```yaml
 distribution_status: NON_STABLE_EXPERIENCE_BUILD
-product_version: 1.0.0-rc.3
+product_version: 1.0.0-rc.4
 backend_regression: WAIVED_BY_PRODUCT_OWNER
 clean_windows_gate: WAIVED_BY_PRODUCT_OWNER
 windows_support: LIMITED_SUPPORT
-release_status: LIMITED_RC3
+release_status: LIMITED_RC4
 stable_release_process: PAUSED
 ```
 
@@ -54,14 +54,17 @@ stable_release_process: PAUSED
 
 | 方式 | 文件 | 说明 |
 | --- | --- | --- |
-| Installer 安装版 | `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` | 用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载 |
-| Portable 便携版 | `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` | 解压即用，不写安装记录，数据保存在便携目录内 |
+| Installer 安装版 | `AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe` | 用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载 |
+| Portable 便携版 | `AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip` | 解压即用，不写安装记录，数据保存在便携目录内 |
 | 源码开发模式 | 本仓库 | 需要 Python 3.12 与 uv，从源码启动 |
 
 三种方式的完整步骤见 [快速开始（中文）](docs/QUICKSTART.zh-CN.md) 与
 [首次运行](docs/FIRST-RUN.md)。
 
 ## 快速开始入口
+
+双击 **AES Lab**（安装版）或便携目录下的 `aes-lab-launcher.exe`，应用会
+自动启动后端、打开默认浏览器并保持运行；也可以在终端运行：
 
 ```text
 aes ui start

@@ -8,17 +8,17 @@
 
 ## 获取便携版
 
-下载 `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` 并校验校验和：
+下载 `AES-Lab-1.0.0-rc.4-win-x64-portable.zip` 并校验校验和：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-win-x64-portable.zip -Algorithm SHA256
 ```
 
 ## 解压即用
 
 将压缩包解压到任意目录（例如 `%USERPROFILE%\Tools\AES-Lab`），然后启动：
 
-* 双击 `aes-lab.exe`；
+* 双击 `aes-lab-launcher.exe` —— 自动启动后端、打开默认浏览器并保持运行；
 * 或在终端运行：
 
 ```text
@@ -26,7 +26,8 @@ aes-lab ui start
 ```
 
 目录内含 `PORTABLE` 标记文件，应用自动以便携模式运行：数据保存在便携目录
-下的 `data` 文件夹，与标准安装的数据目录完全隔离。
+下的 `data` 文件夹，与标准安装的数据目录完全隔离。日志位于便携目录下的
+`data\logs`（`launcher.log` 与 `backend.log`）。
 
 验证模式：
 

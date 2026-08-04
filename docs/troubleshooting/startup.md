@@ -4,8 +4,10 @@ AES Lab 1.0.0 启动异常时，按本页顺序排查。
 
 ## 应用无法启动
 
-1. 确认使用安装目录下的 `aes-lab.exe` 或 `aes.exe`；
-2. 运行健康检查：
+1. 双击开始菜单 / 桌面中的 **AES Lab**，或安装目录下的 `aes-lab-launcher.exe`；
+   若双击后出现错误提示框，按提示处理（端口占用、资源缺失、健康检查超时）；
+2. 查看启动日志 `launcher.log` 与 `backend.log`（数据目录的 `data\logs`）；
+3. 运行健康检查：
 
 ```text
 aes system health

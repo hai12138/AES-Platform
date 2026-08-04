@@ -7,8 +7,8 @@
 
 下载以下文件之一：
 
-* `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` —— 安装器（RC3）；
-* `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` —— 便携版（RC3，见
+* `AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe` —— 安装器（RC4 E1）；
+* `AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip` —— 便携版（RC4 E1，见
   [便携模式](portable-mode.md)）。
 
 下载后，请先校验 SHA-256 校验和，再执行安装。
@@ -18,7 +18,7 @@
 在 PowerShell 中执行：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe -Algorithm SHA256
 ```
 
 将输出与发布页公布的 `SHA256SUMS.txt` 逐字比对。不一致时不要安装。
@@ -45,10 +45,22 @@ Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-setup.exe -Algorithm SHA256
 自动化场景可使用静默安装参数：
 
 ```text
-AES-Lab-1.0.0-rc.3-win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录" /DATA_DIR="数据目录"
+AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录" /DATA_DIR="数据目录"
 ```
 
 退出码 0 表示成功。静默卸载默认保留数据目录。
+
+## 启动 AES Lab
+
+安装完成后，双击开始菜单（或桌面）中的 **AES Lab** 快捷方式，或双击安装
+目录下的 `aes-lab-launcher.exe`：
+
+* 自动启动本地后端服务；
+* 等待健康检查通过后自动打开默认浏览器（`http://127.0.0.1:8766`）；
+* 启动日志位于数据目录的 `data\logs`（`launcher.log` 与 `backend.log`）。
+
+> `aes-lab-launcher.exe` 为窗口化启动器；`aes.exe` / `aes-lab.exe` 为命令行
+> 工具，用于终端操作。
 
 ## 安装后验证
 

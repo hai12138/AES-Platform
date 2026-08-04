@@ -41,6 +41,33 @@ def _emit(data: Any, as_json: bool) -> None:
         typer.echo(json.dumps(data, ensure_ascii=False, indent=2, default=str))
 
 
+def _web_ui_url(port: int = 8766) -> str:
+    return f"http://127.0.0.1:{port}"
+
+
+def _render_setup_run(result: dict[str, Any], *, root: Path) -> str:
+    """Human-readable first-run output; ``--json`` keeps the full payload."""
+    status = result.get("status")
+    if status == "COMPLETED":
+        lines = ["AES Lab 初始化成功"]
+    elif status == "FAILED":
+        lines = ["AES Lab 初始化失败"]
+    else:
+        lines = [f"AES Lab 初始化状态：{status}"]
+    lines += [f"工作区：{root}", f"Web UI：{_web_ui_url()}", "", "下一步：", "1. 启动 AES Lab", "2. 打开 Web UI", "3. 导入示例项目"]
+    return "\n".join(lines)
+
+
+def _render_setup_status(result: dict[str, Any]) -> str:
+    initialized = result.get("initialized")
+    return (
+        f"初始化：{'已完成' if initialized else '未完成'}\n"
+        f"产品版本：{result.get('product_version', '')}\n"
+        f"运行模式：{result.get('mode', '')}\n"
+        f"健康状态：{result.get('health', '')}"
+    )
+
+
 @contextmanager
 def _errors() -> Any:
     try:
@@ -111,13 +138,21 @@ def setup_run(
         mode = "portable" if (portable or _portable_marker()) else "standard"
         services = _product(mode=mode, install_root=install_root)
         result = services.setup_run(mode=mode)
-        _emit(result, as_json)
+        if as_json:
+            _emit(result, as_json)
+        else:
+            root = Path(install_root) if install_root else _default_install_root()
+            typer.echo(_render_setup_run(result, root=root))
 
 
 @setup_app.command("status")
 def setup_status(as_json: bool = typer.Option(False, "--json")) -> None:
     with _errors():
-        _emit(_product().setup_status(), as_json)
+        result = _product().setup_status()
+        if as_json:
+            _emit(result, as_json)
+        else:
+            typer.echo(_render_setup_status(result))
 
 
 @setup_app.command("reset")

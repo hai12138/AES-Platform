@@ -1,6 +1,6 @@
 # Claude Code + Xiaomi MiMo 接入
 
-本页说明如何在 AES Lab 1.0.0-rc.3 体验构建中真实接入 Claude Code 与
+本页说明如何在 AES Lab 1.0.0-rc.4 体验构建中真实接入 Claude Code 与
 Xiaomi MiMo。
 
 ## 角色与边界

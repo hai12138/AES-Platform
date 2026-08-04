@@ -47,6 +47,11 @@ ALLOWED_ASSET_NAMES = {
     "AES-Lab-1.0.0-win-x64-portable.zip",
     "AES-Lab-1.0.0-rc.3-win-x64-setup.exe",
     "AES-Lab-1.0.0-rc.3-win-x64-portable.zip",
+    # RC4 (E1 experience build): standard and local E1-labeled artifact names.
+    "AES-Lab-1.0.0-rc.4-win-x64-setup.exe",
+    "AES-Lab-1.0.0-rc.4-win-x64-portable.zip",
+    "AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe",
+    "AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip",
 }
 
 ALLOWED_TOP_LEVEL_INSTALL_DIRS = ("%LOCALAPPDATA%\\Programs\\AES-Lab",)

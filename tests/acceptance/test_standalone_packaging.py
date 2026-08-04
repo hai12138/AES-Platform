@@ -38,6 +38,7 @@ def _walk() -> list[Path]:
 def test_bundle_has_required_top_level_entries() -> None:
     assert (BUNDLE / "aes.exe").is_file()
     assert (BUNDLE / "aes-lab.exe").is_file()
+    assert (BUNDLE / "aes-lab-launcher.exe").is_file()
     assert (BUNDLE / "_internal").is_dir()
     assert (BUNDLE / "release-manifest.json").is_file()
     assert (BUNDLE / "compatibility-manifest.json").is_file()
@@ -88,6 +89,7 @@ def test_bundle_forbidden_content() -> None:
         "_internal",
         "aes.exe",
         "aes-lab.exe",
+        "aes-lab-launcher.exe",
         "PORTABLE",
         "release-manifest.json",
         "compatibility-manifest.json",
@@ -198,7 +200,15 @@ def test_sbom_mentions_python_and_toolchain() -> None:
 
 
 def test_bundle_executables_are_standalone_launchers() -> None:
-    for exe in (BUNDLE / "aes.exe", BUNDLE / "aes-lab.exe"):
+    for exe in (BUNDLE / "aes.exe", BUNDLE / "aes-lab.exe", BUNDLE / "aes-lab-launcher.exe"):
         header = exe.read_bytes()[:2]
         assert header == b"MZ", f"{exe.name} is not a PE executable"
         assert exe.stat().st_size > 10_000_000
+
+
+def test_bundle_launcher_is_the_double_click_entry() -> None:
+    # The installer shortcuts point at the windowed launcher; it must exist and
+    # be a standalone executable.
+    launcher = BUNDLE / "aes-lab-launcher.exe"
+    assert launcher.is_file()
+    assert launcher.read_bytes()[:2] == b"MZ"
