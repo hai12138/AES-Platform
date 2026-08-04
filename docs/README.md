@@ -30,6 +30,11 @@
 
 ### 快速上手
 
+* [快速开始（中文，体验）](QUICKSTART.zh-CN.md)
+* [首次运行（体验）](FIRST-RUN.md)
+* [Claude Code + Xiaomi MiMo 接入](CLAUDE-CODE-MIMO-SETUP.md)
+* [示例体验流程](EXAMPLE-WORKFLOW.md)
+* [故障排查（体验）](TROUBLESHOOTING.md)
 * [安装](getting-started/installation.md)
 * [首次运行](getting-started/first-run.md)
 * [快速开始](getting-started/quick-start.md)

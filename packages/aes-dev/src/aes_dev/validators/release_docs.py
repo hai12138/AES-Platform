@@ -18,6 +18,11 @@ from pathlib import Path
 RELEASE_DOC_FILES = (
     "README.md",
     "README.zh-CN.md",
+    "docs/QUICKSTART.zh-CN.md",
+    "docs/FIRST-RUN.md",
+    "docs/CLAUDE-CODE-MIMO-SETUP.md",
+    "docs/EXAMPLE-WORKFLOW.md",
+    "docs/TROUBLESHOOTING.md",
     "docs/getting-started/installation.md",
     "docs/getting-started/first-run.md",
     "docs/getting-started/quick-start.md",
