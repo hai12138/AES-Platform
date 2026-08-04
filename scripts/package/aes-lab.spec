@@ -12,11 +12,16 @@ Builds a onedir bundle containing:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
 
 REPO_ROOT = Path(SPECPATH).resolve().parents[1]
+
+# Version override (set by build_release.ps1); keep the default in sync with
+# the product version constant in aes_api/version.py.
+_package_version = os.environ.get("AES_PACKAGE_VERSION", "1.0.0")
 
 datas: list = []
 binaries: list = []
@@ -187,5 +192,5 @@ collect = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="AES-Lab-1.0.0-win-x64",
+    name=f"AES-Lab-{_package_version}-win-x64",
 )

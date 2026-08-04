@@ -13,10 +13,17 @@
 ;   freshly installed application is uninstalled automatically
 
 #define AppName "AES Lab"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+#define AppVersion "1.0.0-rc.3"
+#endif
 #define AppPublisher "AES Lab"
 #define AppId "{{F2C0B2E9-2D1A-4A6E-8C44-AESLAB1D0V01}"
-#define SourceDir "..\dist\standalone\AES-Lab-1.0.0-win-x64"
+#ifndef SourceDir
+#define SourceDir "..\dist\standalone\AES-Lab-1.0.0-rc.3-win-x64"
+#endif
+#ifndef OutputBaseFilename
+#define OutputBaseFilename "AES-Lab-1.0.0-rc.3-win-x64-setup"
+#endif
 #define OutputDir "..\dist"
 
 [Setup]

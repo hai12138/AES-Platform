@@ -2,7 +2,8 @@ param(
     [string]$Commit = "HEAD",
     [switch]$SkipWeb,
     [switch]$SkipInstaller,
-    [switch]$RuntimeVerified
+    [switch]$RuntimeVerified,
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,7 +11,13 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:UV_CACHE_DIR = Join-Path $env:TEMP "aes-uv-cache"
 
-$version = "1.0.0"
+if (-not $Version) {
+    $versionLine = Select-String -Path "packages/aes-api/src/aes_api/version.py" -Pattern '^PRODUCT_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $versionLine) { throw "cannot resolve PRODUCT_VERSION" }
+    $Version = $versionLine.Matches[0].Groups[1].Value
+}
+$version = $Version
+$env:AES_PACKAGE_VERSION = $version
 $bundleDir = "dist/standalone/AES-Lab-$version-win-x64"
 $setupName = "AES-Lab-$version-win-x64-setup.exe"
 $portableName = "AES-Lab-$version-win-x64-portable.zip"
@@ -45,7 +52,8 @@ Remove-Item -LiteralPath (Join-Path $bundleDir "PORTABLE") -Force
 
 Write-Output "== [5/6] installer =="
 if (-not $SkipInstaller) {
-    & ".tools/innosetup/ISCC.exe" "installer/aes-lab-1.0.0.iss" 2>&1 | Select-Object -Last 3
+    $sourceDir = "..\dist\standalone\AES-Lab-$version-win-x64"
+    & ".tools/innosetup/ISCC.exe" "/DAppVersion=$version" "/DSourceDir=$sourceDir" "/DOutputBaseFilename=AES-Lab-$version-win-x64-setup" "installer/aes-lab-1.0.0.iss" 2>&1 | Select-Object -Last 3
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
 } else {
     Write-Output "skipped"

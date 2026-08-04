@@ -1,6 +1,6 @@
 """S13 product version constants."""
 
-PRODUCT_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.0.0-rc.3"
 SCHEMA_VERSION = 1
 WEB_ASSET_VERSION = "1.0.0"
 MCP_SERVER_VERSION = "0.1.0"

@@ -3,12 +3,15 @@
 便携版解压即用，不安装、不写系统安装记录、不创建服务、不修改 PATH、不
 开机启动。
 
+> 说明：本版本尚未在全新 Windows 11 独立环境中完成便携模式验收；便携版已在
+> 开发机隔离环境及公开下载资产中验证，Windows 支持状态为 Limited Support。
+
 ## 获取便携版
 
-下载 `AES-Lab-1.0.0-win-x64-portable.zip` 并校验校验和：
+下载 `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` 并校验校验和：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-win-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-portable.zip -Algorithm SHA256
 ```
 
 ## 解压即用

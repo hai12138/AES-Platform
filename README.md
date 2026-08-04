@@ -1,4 +1,4 @@
-# AES Lab 1.0.0
+# AES Lab 1.0.0-rc.3
 
 AES Lab is a local, open-source Agent Engineering Standard Laboratory. It
 helps you define, validate, evaluate and continuously improve agent
@@ -37,8 +37,8 @@ Two artifacts are published for Windows x86_64:
 
 | File | Use |
 | --- | --- |
-| `AES-Lab-1.0.0-win-x64-setup.exe` | Installer: per-user install with a custom data directory, Start Menu/desktop shortcuts, repair, upgrade and uninstall. |
-| `AES-Lab-1.0.0-win-x64-portable.zip` | Portable: unzip and run, no installation, no registry entries, data stays inside the portable folder. |
+| `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` | Installer (RC3): per-user install with a custom data directory, Start Menu/desktop shortcuts, repair, upgrade and uninstall. |
+| `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` | Portable (RC3): unzip and run, no installation, no registry entries, data stays inside the portable folder. |
 
 Verify the SHA-256 checksums published next to the download before first run.
 
@@ -91,11 +91,16 @@ See [MCP and Coding Agents](docs/user-guide/mcp-and-coding-agents.md).
 
 * Windows binaries are not Authenticode-signed; SmartScreen or
   unknown-publisher prompts may appear.
+* Clean Windows 11 validation was not executed for this release. The Windows
+  Installer and Portable have been verified in a local isolated environment
+  and against the publicly downloaded artifacts, but have not been accepted on
+  a clean, independent Windows 11 machine without Python/Node/uv/Docker
+  installed. Windows support status is **Limited Support**.
 * Coding Agent hosts are currently verified at fixture level
   (`FIXTURE_VERIFIED_ONLY`); model-backed host validation is documented per
   host in [docs/integrations](docs/integrations/).
-* The `v1.0.0` release tag has not been created yet; artifacts are release
-  candidates for final acceptance.
+* The `v1.0.0` release tag has not been created yet; the current artifacts are
+  Release Candidate 3 (`v1.0.0-rc.3`) for public download verification.
 
 ## Backup and uninstall
 

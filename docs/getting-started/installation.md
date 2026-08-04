@@ -7,8 +7,8 @@
 
 下载以下文件之一：
 
-* `AES-Lab-1.0.0-win-x64-setup.exe` —— 安装器；
-* `AES-Lab-1.0.0-win-x64-portable.zip` —— 便携版（见
+* `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` —— 安装器（RC3）；
+* `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` —— 便携版（RC3，见
   [便携模式](portable-mode.md)）。
 
 下载后，请先校验 SHA-256 校验和，再执行安装。
@@ -18,7 +18,7 @@
 在 PowerShell 中执行：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-win-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.3-win-x64-setup.exe -Algorithm SHA256
 ```
 
 将输出与发布页公布的 `SHA256SUMS.txt` 逐字比对。不一致时不要安装。
@@ -36,12 +36,16 @@ Get-FileHash .\AES-Lab-1.0.0-win-x64-setup.exe -Algorithm SHA256
 安装器不会修改全局 PATH、不会开机启动、不会注册 MCP、不会安装 Skill、
 不会访问网络。
 
+> 说明：本版本尚未在全新 Windows 11 独立环境中完成安装验收；Windows
+> Installer 与 Portable 已在开发机隔离环境及公开下载资产中验证，Windows
+> 支持状态为 Limited Support。
+
 ## 静默安装
 
 自动化场景可使用静默安装参数：
 
 ```text
-AES-Lab-1.0.0-win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录" /DATA_DIR="数据目录"
+AES-Lab-1.0.0-rc.3-win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="安装目录" /DATA_DIR="数据目录"
 ```
 
 退出码 0 表示成功。静默卸载默认保留数据目录。

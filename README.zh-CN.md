@@ -1,4 +1,4 @@
-# AES Lab 1.0.0
+# AES Lab 1.0.0-rc.3
 
 AES Lab 是一个本地运行、开源的 Agent 工程标准实验室。它帮助你针对基于
 `ai-agent-book` 知识库推导出的标准体系，对 Agent 工程项目进行定义、校验、
@@ -24,8 +24,8 @@ Windows x86_64 发布两个产物：
 
 | 文件 | 用途 |
 | --- | --- |
-| `AES-Lab-1.0.0-win-x64-setup.exe` | 安装器：用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载。 |
-| `AES-Lab-1.0.0-win-x64-portable.zip` | 便携版：解压即用，不写安装记录，数据保存在便携目录内。 |
+| `AES-Lab-1.0.0-rc.3-win-x64-setup.exe` | 安装器（RC3）：用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载。 |
+| `AES-Lab-1.0.0-rc.3-win-x64-portable.zip` | 便携版（RC3）：解压即用，不写安装记录，数据保存在便携目录内。 |
 
 首次运行前请核对随下载发布的 SHA-256 校验和。
 
@@ -74,9 +74,14 @@ aes tools verify <host>
 ## 当前限制
 
 * Windows 二进制未做 Authenticode 签名，可能出现 SmartScreen 或未知发布者提示；
+* 本版本尚未在全新 Windows 11 独立环境中完成安装验收。Windows Installer 与
+  Portable 已在开发机隔离环境及公开下载资产中验证，但尚未在未安装
+  Python/Node/uv/Docker 的全新独立 Windows 11 机器上验收；Windows 支持状态为
+  **Limited Support**；
 * Coding Agent Host 目前为 Fixture 级验证（`FIXTURE_VERIFIED_ONLY`），
   各 Host 的模型级验证状态见 [docs/integrations](docs/integrations/)；
-* `v1.0.0` 发布 Tag 尚未创建，当前产物为最终验收用发布候选。
+* `v1.0.0` 发布 Tag 尚未创建；当前产物为 Release Candidate 3
+  （`v1.0.0-rc.3`），用于公开下载复验。
 
 ## 备份与卸载
 

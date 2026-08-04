@@ -76,6 +76,11 @@ def _node_sbom() -> list[dict[str, str]]:
 
 
 def _compatibility(*, runtime_verified: bool) -> dict[str, object]:
+    windows_status = (
+        "SUPPORTED"
+        if runtime_verified
+        else "LIMITED_SUPPORT"
+    )
     return {
         "product_version": PRODUCT_VERSION,
         "schema_version": SCHEMA_VERSION,
@@ -97,8 +102,26 @@ def _compatibility(*, runtime_verified: bool) -> dict[str, object]:
         "upgrade_path": ["1.0.0"],
         "downgrade_path": ["1.0.0"],
         "runtime_verified": runtime_verified,
-        "status": "SUPPORTED" if runtime_verified else "BUILD_CONFIGURED_NOT_RUNTIME_VERIFIED",
+        "status": windows_status,
         "signing_status": "UNSIGNED_STABLE_BUILD_WITH_PUBLISHED_SHA256",
+        "platforms": {
+            "windows-x86_64": {
+                "packaging_status": "BUILD_VERIFIED",
+                "installer_status": "LOCAL_ENV_VERIFIED",
+                "portable_status": "LOCAL_ENV_VERIFIED",
+                "clean_environment_status": "NOT_EXECUTED",
+                "overall_status": "LIMITED_SUPPORT",
+            }
+        },
+        "windows_clean_environment": {
+            "status": "WAIVED_BY_PRODUCT_OWNER",
+            "executed": False,
+            "passed": False,
+            "reason": (
+                "Product owner explicitly chose to skip clean Windows 11 VM "
+                "validation for this release."
+            ),
+        },
         "coding_agent_hosts": {
             "claude-code": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
             "codex": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
@@ -118,7 +141,11 @@ def _compatibility(*, runtime_verified: bool) -> dict[str, object]:
             "github-copilot": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
             "gemini-cli": {"status": "FIXTURE_VERIFIED_ONLY", "verified": []},
         },
-        "windows_verified": "11 x86_64 (local isolated + installer lifecycle acceptance); clean VM not executed",
+        "windows_verified": (
+            "11 x86_64 local isolated + installer lifecycle acceptance only; "
+            "clean Windows 11 environment validation NOT_EXECUTED (waived by "
+            "product owner)"
+        ),
     }
 
 

@@ -13,9 +13,10 @@ from pathlib import Path
 import pytest
 
 from aes_api.release import ReleaseBuilder
+from aes_api.version import PRODUCT_VERSION
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = REPO_ROOT / "dist" / "standalone" / "AES-Lab-1.0.0-win-x64"
+BUNDLE = REPO_ROOT / "dist" / "standalone" / f"AES-Lab-{PRODUCT_VERSION}-win-x64"
 
 pytestmark = [
     pytest.mark.skipif(
@@ -148,7 +149,7 @@ def test_release_manifest_verifies_and_matches_files() -> None:
     assert result["signature_ok"] is True
     assert result["checksums_ok"] is True
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["version"] == "1.0.0"
+    assert manifest["version"] == PRODUCT_VERSION
     assert manifest["runtime"] == "standalone"
     assert manifest["supported_platforms"] == ["windows-x86_64"]
 
@@ -173,12 +174,17 @@ def test_checksums_json_matches_bundle() -> None:
 
 def test_compatibility_manifest_content() -> None:
     compatibility = json.loads((BUNDLE / "compatibility-manifest.json").read_text(encoding="utf-8"))
-    assert compatibility["product_version"] == "1.0.0"
+    assert compatibility["product_version"] == PRODUCT_VERSION
     assert compatibility["platform"] == "windows"
     assert compatibility["architecture"] == "x86_64"
     assert "bundled" in compatibility["python_runtime"]
     assert compatibility["sqlite"] == "bundled"
     assert compatibility["signing_status"] == "UNSIGNED_STABLE_BUILD_WITH_PUBLISHED_SHA256"
+    platforms = compatibility["platforms"]["windows-x86_64"]
+    assert platforms["clean_environment_status"] == "NOT_EXECUTED"
+    assert platforms["overall_status"] == "LIMITED_SUPPORT"
+    assert platforms["installer_status"] == "LOCAL_ENV_VERIFIED"
+    assert compatibility["windows_clean_environment"]["status"] == "WAIVED_BY_PRODUCT_OWNER"
     for host, value in compatibility["coding_agent_hosts"].items():
         assert value["status"] in ("FIXTURE_VERIFIED_ONLY", "RUNTIME_VERIFIED")
 
