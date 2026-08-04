@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,11 @@ from aes_storage.engine import StorageHandle
 
 def _now() -> datetime:
     return datetime.now().astimezone().replace(tzinfo=None)
+
+
+def _normcase(path: str) -> str:
+    """Case-normalize a path for comparison (case-insensitive on Windows)."""
+    return os.path.normcase(path) if os.name == "nt" else path
 
 
 def _dumps(data: Any) -> str:
@@ -107,12 +113,21 @@ class InspectorRepository:
             ]
 
     def get_project_by_path(self, root_path: str) -> dict[str, Any] | None:
-        """Return the project whose full path matches, if already imported."""
+        """Return the project whose full path matches, if already imported.
+
+        On Windows the comparison is case-insensitive (drives and paths are
+        case-insensitive), so ``C:\\Users\\Me\\Proj`` and
+        ``c:\\users\\me\\proj`` refer to the same directory.
+        """
         resolved = str(Path(root_path).expanduser().resolve())
         with self.handle.session() as session:
-            row = session.scalar(
-                select(ProjectModel).where(ProjectModel.root_path == resolved)
-            )
+            candidates = session.scalars(select(ProjectModel)).all()
+            for candidate in candidates:
+                if _normcase(candidate.root_path) == _normcase(resolved):
+                    row = candidate
+                    break
+            else:
+                return None
             if row is None:
                 return None
             return {

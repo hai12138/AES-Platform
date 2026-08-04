@@ -7,6 +7,7 @@ files with the offline deterministic validators (no model, no network).
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -289,6 +290,52 @@ def test_review_invalid_decision(ready) -> None:
     )
     assert resp.status_code == 400
     assert resp.json()["code"] == "INVALID_REVIEW_DECISION"
+
+
+def test_review_rejects_non_actionable_finding(ready) -> None:
+    authed = ready["authed"]
+    _pid, aid = _import_and_audit(ready)
+    review = authed["client"].get(f"/api/v1/audits/{aid}/review").json()["review"]
+    non_actionable = next(
+        (f for f in review["findings"] if not f["requires_action"]), None
+    )
+    if non_actionable is None:
+        pytest.skip("no non-actionable finding in this audit")
+    resp = authed["post"](
+        f"/api/v1/audits/{aid}/review",
+        {"finding_id": non_actionable["finding_id"], "decision": "APPROVED"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "FINDING_NOT_REVIEWABLE"
+
+
+def test_pending_review_never_negative(ready) -> None:
+    authed = ready["authed"]
+    _pid, aid = _import_and_audit(ready)
+    review = authed["client"].get(f"/api/v1/audits/{aid}/review").json()["review"]
+    assert review["pending_review"] >= 0
+    assert review["pending_review"] <= review["total_requires_action"]
+
+
+def test_refresh_keeps_project_identity(ready) -> None:
+    authed = ready["authed"]
+    pid = authed["post"]("/api/v1/projects/import", {"path": str(ready["demo"])}).json()[
+        "project"
+    ]["project_id"]
+    refreshed = authed["post"](f"/api/v1/projects/{pid}/refresh", {}).json()["project"]
+    assert refreshed["project_id"] == pid
+    listed = authed["client"].get("/api/v1/projects").json()["projects"]
+    assert len(listed) == 1, "refresh must not create a phantom duplicate project"
+
+
+def test_import_duplicate_case_insensitive(ready) -> None:
+    authed = ready["authed"]
+    original = str(ready["demo"])
+    assert authed["post"]("/api/v1/projects/import", {"path": original}).status_code == 200
+    if os.name == "nt":
+        resp = authed["post"]("/api/v1/projects/import", {"path": original.lower()})
+        assert resp.status_code == 409
+        assert resp.json()["code"] == "PROJECT_ALREADY_IMPORTED"
 
 
 def test_review_unknown_finding(ready) -> None:

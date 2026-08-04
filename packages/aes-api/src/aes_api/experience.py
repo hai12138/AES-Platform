@@ -150,6 +150,27 @@ class E2Service:
                 return True
         return False
 
+    @staticmethod
+    def _stored_project_path(record: dict[str, Any]) -> Path:
+        """Resolve a stored project's path or raise a clear re-import error."""
+        raw = record.get("root_path") or ""
+        path = Path(raw).expanduser().resolve()
+        if not raw or not path.is_dir():
+            raise ExperienceError("PROJECT_PATH_MISSING", "项目路径不可用，请重新导入", status=409)
+        return path
+
+    def _revalidate_stored_path(self, path: Path) -> None:
+        """Re-apply import-time guards on a stored path before re-scanning.
+
+        The directory could have been swapped (e.g. a junction to a system
+        tree) since import; re-check so a refresh/audit never walks outside
+        the originally validated boundary.
+        """
+        if self._is_forbidden_root(path):
+            raise ExperienceError("PROJECT_PATH_FORBIDDEN", "项目路径现在是系统/应用目录，拒绝扫描")
+        if self._is_within_aes_dirs(path):
+            raise ExperienceError("PROJECT_PATH_AES_DATA", "项目路径现在是 AES 数据目录，拒绝扫描")
+
     # ---------------------------------------------------------------- import
 
     def import_project(self, raw: str) -> dict[str, Any]:
@@ -209,13 +230,16 @@ class E2Service:
         record = self.inspector_repo.get_project(project_id)
         if record is None:
             raise ExperienceError("PROJECT_NOT_FOUND", "项目不存在", status=404)
-        path = record.get("root_path") or ""
-        if not path or not Path(path).is_dir():
-            raise ExperienceError("PROJECT_PATH_MISSING", "项目路径不可用，请重新导入", status=409)
+        path = self._stored_project_path(record)
+        # Re-run the import-time guards on the resolved stored path (TOCTOU:
+        # the directory may have been swapped for a junction since import).
+        self._revalidate_stored_path(path)
         inspector = InspectorService(self.inspector_repo)
-        result = inspector.inspect(path)
+        # Declared identity keeps refresh on the same project row even when the
+        # derived project_id would change (e.g. projects without a manifest).
+        result = inspector.inspect(str(path), declared_project_id=project_id)
         self.inspector_repo.upsert_project(
-            result["project_id"], name=Path(path).name, root_ref=Path(path).name, root_path=path
+            project_id, name=path.name, root_ref=path.name, root_path=str(path)
         )
         return self.get_project(project_id)
 
@@ -257,9 +281,9 @@ class E2Service:
         record = self.inspector_repo.get_project(project_id)
         if record is None:
             raise ExperienceError("PROJECT_NOT_FOUND", "项目不存在", status=404)
-        path = record.get("root_path") or ""
-        if not path or not Path(path).is_dir():
-            raise ExperienceError("PROJECT_PATH_MISSING", "项目路径不可用，请重新导入", status=409)
+        path = self._stored_project_path(record)
+        # Re-run the import-time guards on the resolved stored path.
+        self._revalidate_stored_path(path)
         # The DB schema auto-migrates at startup, but the standard release is
         # only seeded by setup_run. Ensure it so an audit never fails with a
         # cryptic "no standard release" error; seeding is idempotent.
@@ -327,7 +351,7 @@ class E2Service:
             "project_id": audit["project_id"],
             "status": (audit.get("score") or {}).get("overall_status", ""),
             "findings": findings,
-            "pending_review": requires_action_count - reviewed_count,
+            "pending_review": max(0, requires_action_count - reviewed_count),
             "reviewed_count": reviewed_count,
             "total_requires_action": requires_action_count,
         }
@@ -341,6 +365,11 @@ class E2Service:
         valid_ids = {f["finding_id"] for f in audit["findings"]}
         if finding_id not in valid_ids:
             raise ExperienceError("FINDING_NOT_FOUND", "发现项不存在", status=404)
+        target = next(f for f in audit["findings"] if f["finding_id"] == finding_id)
+        if target["status"] in _NO_ACTION_STATUSES:
+            raise ExperienceError(
+                "FINDING_NOT_REVIEWABLE", "该发现项无需审查（已自动解决）", status=409
+            )
         saved = self.product.validator.upsert_review_decision(
             audit_id=audit_id,
             finding_id=finding_id,
