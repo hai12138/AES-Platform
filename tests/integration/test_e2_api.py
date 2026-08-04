@@ -317,25 +317,41 @@ def test_pending_review_never_negative(ready) -> None:
     assert review["pending_review"] <= review["total_requires_action"]
 
 
-def test_refresh_keeps_project_identity(ready) -> None:
+def test_refresh_keeps_project_identity_for_manifestless(ready, tmp_path: Path) -> None:
+    # A project WITHOUT a manifest derives its id from a content fingerprint,
+    # so changing a file would change the id unless refresh passes the stored
+    # identity through. This is the regression the declared_project_id fix
+    # targets.
     authed = ready["authed"]
-    pid = authed["post"]("/api/v1/projects/import", {"path": str(ready["demo"])}).json()[
+    project = tmp_path / "manifestless"
+    project.mkdir()
+    (project / "agent.py").write_text("def run(): return 1\n", encoding="utf-8")
+    pid = authed["post"]("/api/v1/projects/import", {"path": str(project)}).json()[
         "project"
     ]["project_id"]
+    # Change the content fingerprint between import and refresh.
+    (project / "agent.py").write_text("def run(): return 2\n# changed\n", encoding="utf-8")
     refreshed = authed["post"](f"/api/v1/projects/{pid}/refresh", {}).json()["project"]
     assert refreshed["project_id"] == pid
     listed = authed["client"].get("/api/v1/projects").json()["projects"]
     assert len(listed) == 1, "refresh must not create a phantom duplicate project"
 
 
-def test_import_duplicate_case_insensitive(ready) -> None:
-    authed = ready["authed"]
-    original = str(ready["demo"])
-    assert authed["post"]("/api/v1/projects/import", {"path": original}).status_code == 200
-    if os.name == "nt":
-        resp = authed["post"]("/api/v1/projects/import", {"path": original.lower()})
-        assert resp.status_code == 409
-        assert resp.json()["code"] == "PROJECT_ALREADY_IMPORTED"
+def test_import_duplicate_case_insensitive(harness, ready) -> None:
+    # Seed a project row with deliberately mixed-case root_path (legacy rows
+    # may hold non-canonical casing) and assert the lookup is case-insensitive.
+    from aes_inspector.storage.repository import InspectorRepository
+
+    repo = InspectorRepository(harness["services"].validator.handle)
+    repo.upsert_project(
+        "PRJ-CASE-TEST",
+        name="case-test",
+        root_ref="case-test",
+        root_path=r"C:\Users\Me\MyProj",
+    )
+    found = repo.get_project_by_path(r"c:\users\me\myproj")
+    assert found is not None
+    assert found["project_id"] == "PRJ-CASE-TEST"
 
 
 def test_review_unknown_finding(ready) -> None:

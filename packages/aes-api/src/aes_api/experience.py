@@ -261,10 +261,9 @@ class E2Service:
         record = self.inspector_repo.get_project(project_id)
         if record is None:
             raise ExperienceError("PROJECT_NOT_FOUND", "项目不存在", status=404)
-        path = record.get("root_path") or ""
-        if not path or not Path(path).is_dir():
-            raise ExperienceError("PROJECT_PATH_MISSING", "项目路径不可用，请重新导入", status=409)
-        open_path(path)
+        path = self._stored_project_path(record)
+        self._revalidate_stored_path(path)
+        open_path(str(path))
         return {"project_id": project_id, "opened": True}
 
     def open_logs(self) -> dict[str, Any]:
@@ -345,7 +344,12 @@ class E2Service:
                 }
             )
         requires_action_count = sum(1 for f in findings if f["requires_action"])
-        reviewed_count = sum(1 for f in findings if f["decision"])
+        # Only decisions on actionable findings count towards review progress.
+        # (Legacy data may hold decisions on PASS/EXEMPTED/NOT_APPLICABLE
+        # findings from before that was disallowed.)
+        reviewed_count = sum(
+            1 for f in findings if f["requires_action"] and f["decision"] is not None
+        )
         return {
             "audit_id": audit_id,
             "project_id": audit["project_id"],
