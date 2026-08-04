@@ -17,6 +17,7 @@ terminates the single instance through the runtime lock.
 from __future__ import annotations
 
 import argparse
+import http.client
 import logging
 import os
 import sys
@@ -42,10 +43,12 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 HEALTH_TIMEOUT_SECONDS = 60.0
 HEALTH_POLL_INTERVAL = 0.25
-HEALTH_REQUEST_TIMEOUT = 2.0
-# Short probe used when reusing a supposedly-live instance: if the recorded
-# port does not actually serve health within this window, the lock is stale.
-REUSE_HEALTH_TIMEOUT = 1.5
+HEALTH_REQUEST_TIMEOUT = 1.0
+# Grace window used when reusing a supposedly-live instance. Must be long
+# enough for a freshly double-clicked instance to finish booting (lock is
+# written before uvicorn binds), otherwise a second launcher would steal the
+# first instance's lock and double-launch on the same port.
+REUSE_HEALTH_TIMEOUT = 8.0
 
 LAUNCHER_LOG = "launcher.log"
 BACKEND_LOG = "backend.log"
@@ -133,7 +136,10 @@ def wait_for_health(url: str, timeout: float) -> bool:
             ) as response:
                 if response.status == 200:
                     return True
-        except OSError:
+        except (OSError, http.client.HTTPException):
+            # Connection refused/reset, or a malformed/non-HTTP reply on the
+            # recorded port (a recycled PID's unrelated service) — all mean
+            # "not serving health".
             pass
         time.sleep(HEALTH_POLL_INTERVAL)
     return False
@@ -220,8 +226,9 @@ class Launcher:
             f"日志：{exc.log_path}\n"
             f"\n建议：\n{exc.hint or '查看日志文件确认具体原因。'}\n"
         )
-        # Tests and automation set AES_LAB_NO_DIALOG to avoid a blocking modal.
-        if os.name == "nt" and not os.environ.get(NO_DIALOG_ENV):
+        # Tests and automation set AES_LAB_NO_DIALOG (any value) to avoid a
+        # blocking modal.
+        if os.name == "nt" and os.environ.get(NO_DIALOG_ENV) is None:
             try:
                 import ctypes
 

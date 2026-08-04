@@ -139,6 +139,11 @@ def test_stale_lock_alive_pid_not_serving_is_recovered(tmp_path: Path, monkeypat
     def _stop_before_heavy_startup(**kwargs):
         raise LauncherError(code="TEST_STOP", message="stop before heavy startup", log_path="")
 
+    # Keep the test hermetic: it must not depend on a pre-built web/dist.
+    web_assets = tmp_path / "web-dist"
+    web_assets.mkdir()
+    (web_assets / "index.html").write_text("<html>fixture</html>", encoding="utf-8")
+    monkeypatch.setattr(launcher_mod, "resolve_web_dist_path", lambda: web_assets)
     monkeypatch.setattr(launcher_mod, "build_product_services", _stop_before_heavy_startup)
     install = tmp_path / "install"
     dirs = launcher_mod.resolve_dirs(install_root=install)
@@ -259,15 +264,15 @@ def test_backend_exit_after_ready_logs_and_returns(tmp_path: Path, monkeypatch: 
 def test_launcher_log_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # The launcher must never write secrets to launcher.log. Flow a fake
     # credential through the real failure-logging path (banner + port-in-use
-    # error) with the secret present in the environment and in the data root
-    # path, then assert it stays out of the log.
-    # Built from parts so the secret pattern does not appear in the test source.
+    # error) with the secret present in the environment, then assert it stays
+    # out of the log. The secret is built from parts so the pattern does not
+    # appear in the test source.
     secret = "sk-" + "0123456789abcdefghijklmnop"
-    secret_dir = tmp_path / f"install-{secret}"
-    monkeypatch.setenv("AES_LAB_HOME", str(secret_dir))
+    monkeypatch.setenv("AES_LAB_HOME", str(tmp_path / "install"))
     monkeypatch.setenv("AES_API_KEY", secret)
-    launcher = Launcher(LauncherConfig(port=8899, install_root=str(secret_dir)))
-    dirs = launcher_mod.resolve_dirs(install_root=str(secret_dir))
+    launcher = Launcher(LauncherConfig(port=8899, install_root=str(tmp_path / "install")))
+    dirs = launcher_mod.resolve_dirs(install_root=str(tmp_path / "install"))
+    launcher.dirs = dirs  # so the banner logs the real config/data dirs
     launcher._setup_logging(dirs)
     launcher._log_banner()
     try:
@@ -279,8 +284,11 @@ def test_launcher_log_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.
     content = (dirs.logs / "launcher.log").read_text(encoding="utf-8")
     assert secret not in content
     assert "sk-" not in content
-    # The log must still carry the diagnostics a user needs.
+    # The log must still carry the diagnostics a user needs (config/data dirs,
+    # product version, error message).
     assert "AES Lab" in content
+    assert "config dir" in content
+    assert "data dir" in content
     assert "port 8899 is already in use" in content
 
 

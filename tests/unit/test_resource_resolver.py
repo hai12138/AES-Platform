@@ -17,7 +17,10 @@ def test_dev_mode_resolution() -> None:
     assert (root / "skills").is_dir()
     assert (root / "registry" / "workflows").is_dir()
     assert (root / "templates").is_dir()
-    assert resources.web_assets_dir().name == "dist" or (resources.web_assets_dir() / "index.html").exists()
+    # Dev mode resolves to the Vite *output* directory only (never the source
+    # web/), so the check is skipped when the frontend has not been built.
+    if (resources.repo_root_dev() / "web" / "dist" / "index.html").exists():
+        assert resources.web_assets_dir().name == "dist"
 
 
 def test_explicit_resource_root_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
