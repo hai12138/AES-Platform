@@ -1,0 +1,185 @@
+name: Experience Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experience-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PRODUCT_VERSION: "1.0.0-rc.3"
+
+jobs:
+  experience-build-windows:
+    name: Experience Windows Installer + Portable
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve commit and tree hashes
+        id: git
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          $tree = (git rev-parse "HEAD^{tree}").Trim()
+          $buildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+          "commit_sha=$sha" | Out-File -Append -Encoding ascii $env:GITHUB_OUTPUT
+          "tree_hash=$tree" | Out-File -Append -Encoding ascii $env:GITHUB_OUTPUT
+          "build_time=$buildTime" | Out-File -Append -Encoding ascii $env:GITHUB_OUTPUT
+          Write-Output "commit_sha=$sha"
+          Write-Output "tree_hash=$tree"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.8"
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "uv"
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm and web dependencies
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          pnpm --version
+          Push-Location web
+          pnpm install --frozen-lockfile
+          Pop-Location
+
+      - name: Install Inno Setup (pinned)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path .tools/innosetup | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe" -OutFile "$env:TEMP/innosetup-6.7.3.exe"
+          $issDir = (Resolve-Path .tools/innosetup).Path
+          Start-Process -FilePath "$env:TEMP/innosetup-6.7.3.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$issDir" -Wait -WindowStyle Hidden
+          if (-not (Test-Path .tools/innosetup/ISCC.exe)) { throw "ISCC.exe not found after Inno Setup install" }
+
+      - name: Build Windows Installer and Portable
+        id: build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build/experience-build | Out-Null
+          ./scripts/package/build_release.ps1 -Commit "${{ steps.git.outputs.commit_sha }}" *>&1 | Tee-Object -FilePath build/experience-build/build.log
+          if ($LASTEXITCODE -ne 0) { throw "build_release.ps1 failed with exit code $LASTEXITCODE" }
+
+      - name: Verify artifacts and write experience metadata
+        id: metadata
+        shell: pwsh
+        run: |
+          $installer = "dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-setup.exe"
+          $portable = "dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-portable.zip"
+          if (-not (Test-Path $installer)) { throw "missing installer artifact" }
+          if (-not (Test-Path $portable)) { throw "missing portable artifact" }
+          $installerHash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          $portableHash = (Get-FileHash $portable -Algorithm SHA256).Hash.ToLower()
+          $metadataDir = "dist/experience-metadata"
+          New-Item -ItemType Directory -Force -Path $metadataDir | Out-Null
+          if (Test-Path dist/SHA256SUMS.txt) { Copy-Item dist/SHA256SUMS.txt $metadataDir/SHA256SUMS.txt -Force }
+          @"
+          distribution_status: NON_STABLE_EXPERIENCE_BUILD
+          commit_sha: ${{ steps.git.outputs.commit_sha }}
+          tree_hash: ${{ steps.git.outputs.tree_hash }}
+          product_version: ${{ env.PRODUCT_VERSION }}
+          build_time: ${{ steps.git.outputs.build_time }}
+          installer_filename: $(Split-Path $installer -Leaf)
+          portable_filename: $(Split-Path $portable -Leaf)
+          sha256:
+            installer: $installerHash
+            portable: $portableHash
+          backend_regression: WAIVED_BY_PRODUCT_OWNER
+          clean_windows_gate: WAIVED_BY_PRODUCT_OWNER
+          windows_support: LIMITED_SUPPORT
+          "@ | Set-Content -Path $metadataDir/experience-manifest.yaml -Encoding ascii
+          @"
+          experience_build_summary
+          ========================
+          distribution_status: NON_STABLE_EXPERIENCE_BUILD
+          commit_sha: ${{ steps.git.outputs.commit_sha }}
+          tree_hash: ${{ steps.git.outputs.tree_hash }}
+          product_version: ${{ env.PRODUCT_VERSION }}
+          installer_filename: $(Split-Path $installer -Leaf)
+          portable_filename: $(Split-Path $portable -Leaf)
+          installer_sha256: $installerHash
+          portable_sha256: $portableHash
+          "@ | Set-Content -Path $metadataDir/build-summary.txt -Encoding ascii
+          Write-Output "installer_sha256=$installerHash"
+          Write-Output "portable_sha256=$portableHash"
+
+      - name: Write workflow summary
+        if: always()
+        shell: pwsh
+        run: |
+          $text = @"
+          ## Experience Build
+
+          - Commit SHA: ${{ steps.git.outputs.commit_sha }}
+          - Tree Hash: ${{ steps.git.outputs.tree_hash }}
+          - Product version: ${{ env.PRODUCT_VERSION }}
+          - Status: NON_STABLE_EXPERIENCE_BUILD (not a release)
+
+          Artifacts:
+          - AES-Lab-v1.0.0-rc.3-Experience-Windows-Installer
+          - AES-Lab-v1.0.0-rc.3-Experience-Windows-Portable
+          - AES-Lab-v1.0.0-rc.3-Experience-Metadata
+          - AES-Lab-v1.0.0-rc.3-Experience-Build-Log
+          "@
+          [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AES-Lab-v1.0.0-rc.3-Experience-Build-Log
+          path: build/experience-build/build.log
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload metadata
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AES-Lab-v1.0.0-rc.3-Experience-Metadata
+          path: dist/experience-metadata
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload installer
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AES-Lab-v1.0.0-rc.3-Experience-Windows-Installer
+          path: dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload portable
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AES-Lab-v1.0.0-rc.3-Experience-Windows-Portable
+          path: dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 7
