@@ -75,11 +75,12 @@ def test_fresh_browser_first_access_and_setup_flow(tmp_path: Path) -> None:
             assert response is not None and response.status == 200, "GET / must return 200"
             page.wait_for_timeout(1200)
             body = page.inner_text("body")
-            assert "快速开始" in body or "AES Lab" in body or "正在初始化本地会话" in body
-            # After bootstrap completes, the E1 start page must be reachable.
+            assert "首页" in body or "AES Lab" in body or "正在初始化本地会话" in body
+            # After bootstrap completes, the E2 dashboard must be reachable.
             page.wait_for_timeout(2500)
             body = page.inner_text("body")
-            assert "快速开始" in body, f"start page not reached; body={body[:200]}"
+            assert "首页" in body, f"dashboard not reached; body={body[:200]}"
+            assert "工作区状态" in body or "初始化工作区" in body or "项目数" in body
             cookies = page.context.cookies()
             session_cookie = next(
                 (cookie for cookie in cookies if cookie["name"] == SESSION_COOKIE),

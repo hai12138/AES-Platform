@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from aes_api.context import AppContext
+from aes_api.experience import E2Service, ExperienceError, open_path
 from aes_api.security import ALLOWED_HOSTS, CSRF_COOKIE, SESSION_COOKIE
 from aes_api.version import PRODUCT_VERSION, SCHEMA_VERSION, WEB_ASSET_VERSION
 
@@ -51,6 +52,11 @@ def _paginate(items: list[Any], page: int, page_size: int) -> dict[str, Any]:
 
 def register_routers(app: Any, context: AppContext) -> None:
     services = context.services
+    e2 = E2Service(services)
+
+    @app.exception_handler(ExperienceError)
+    async def experience_error_handler(_request: Request, exc: ExperienceError) -> Any:
+        return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
 
     # ---- local session bootstrap (RC2) ------------------------------------
     session_router = APIRouter(prefix="/api/v1/session", tags=["session"])
@@ -179,27 +185,23 @@ def register_routers(app: Any, context: AppContext) -> None:
 
     @dashboard.get("")
     def dashboard_data() -> dict[str, Any]:
-        return {
-            "system_status": services.runtime.status(),
-            "version": PRODUCT_VERSION,
-            "schema_version": SCHEMA_VERSION,
-            "standard_release": "1.0.0",
-            "projects": len(services.repository.list_intents()),
-            "operations": len(services.operations.list()),
-            "backups": len(services.backup.list()),
-            "warnings": [],
-        }
+        data = e2.dashboard()
+        # Backward-compatible aliases used by earlier frontend snapshots.
+        data["version"] = data["product_version"]
+        data["projects"] = data["project_count"]
+        return data
 
     app.include_router(dashboard)
 
     # ---- generic registries (list/get) -----------------------------------
+    # NOTE: "projects" is intentionally not in this registry — the E2 project
+    # list endpoint below returns the real imported projects with audit state.
     registries = {
         "standards": lambda: services.standards.list_rules(),
         "profiles": lambda: services.standards.list_profiles(),
         "workflows": lambda: services.workflows.list(),
         "skills": lambda: services.skills.list(),
         "experiments": lambda: services.experiments.candidates(),
-        "projects": lambda: services.repository.list_intents(),
     }
     for group, fetcher in registries.items():
         router = APIRouter(prefix=f"/api/v1/{group}", tags=[group])
@@ -239,12 +241,32 @@ def register_routers(app: Any, context: AppContext) -> None:
     # ---- audits / evaluations / assurance ---------------------------------
     audits = APIRouter(prefix="/api/v1/audits", tags=["audits"])
 
+    @audits.get("")
+    def audits_list(project_id: str = "") -> dict[str, Any]:
+        return {"audits": e2.list_audits(project_id)}
+
+    @audits.post("")
+    def audits_create(payload: dict[str, Any]) -> dict[str, Any]:
+        audit = e2.create_audit(str(payload.get("project_id", "")))
+        return {"audit": audit}
+
     @audits.get("/{audit_id}")
     def audit_get(audit_id: str) -> dict[str, Any]:
-        audit = services.validator.get_audit(audit_id)
-        if audit is None:
-            raise HTTPException(status_code=404, detail="audit not found")
-        return {"audit": audit}
+        return {"audit": e2.get_audit(audit_id)}
+
+    @audits.get("/{audit_id}/review")
+    def audit_review(audit_id: str) -> dict[str, Any]:
+        return {"review": e2.get_review(audit_id)}
+
+    @audits.post("/{audit_id}/review")
+    def audit_review_apply(audit_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        result = e2.apply_review(
+            audit_id,
+            str(payload.get("finding_id", "")),
+            str(payload.get("decision", "")),
+            note=str(payload.get("note", "")),
+        )
+        return result
 
     app.include_router(audits)
 
@@ -269,6 +291,31 @@ def register_routers(app: Any, context: AppContext) -> None:
 
     # ---- projects / migrations --------------------------------------------
     projects = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+
+    @projects.get("")
+    def projects_list() -> dict[str, Any]:
+        return {"projects": e2.list_projects()}
+
+    @projects.post("/import")
+    def projects_import(payload: dict[str, Any]) -> dict[str, Any]:
+        project = e2.import_project(str(payload.get("path", "")))
+        return {"project": project}
+
+    @projects.get("/{project_id}")
+    def project_get(project_id: str) -> dict[str, Any]:
+        return {"project": e2.get_project(project_id)}
+
+    @projects.post("/{project_id}/refresh")
+    def project_refresh(project_id: str) -> dict[str, Any]:
+        return {"project": e2.refresh_project(project_id)}
+
+    @projects.post("/{project_id}/open")
+    def project_open(project_id: str) -> dict[str, Any]:
+        return e2.open_project(project_id)
+
+    @projects.delete("/{project_id}")
+    def project_remove(project_id: str) -> dict[str, Any]:
+        return e2.remove_project(project_id)
 
     @projects.get("/{project_id}/baseline")
     def project_baseline(project_id: str) -> dict[str, Any]:
@@ -382,6 +429,14 @@ def register_routers(app: Any, context: AppContext) -> None:
     @settings.get("")
     def settings_list() -> dict[str, Any]:
         return {"settings": services.repository.list_product_settings()}
+
+    @settings.post("/open-logs")
+    def settings_open_logs() -> dict[str, Any]:
+        return e2.open_logs()
+
+    @settings.post("/open-workspace")
+    def settings_open_workspace() -> dict[str, Any]:
+        return e2.open_workspace()
 
     app.include_router(settings)
 

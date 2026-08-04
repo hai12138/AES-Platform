@@ -1,25 +1,37 @@
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SessionProvider, useSession } from "./session";
-import { Start } from "./pages/Start";
-import { Guide } from "./pages/Guide";
-import { Diagnostics } from "./pages/Diagnostics";
+import { Dashboard } from "./pages/Dashboard";
+import { Projects } from "./pages/Projects";
+import { ProjectImport } from "./pages/ProjectImport";
+import { ProjectDetail } from "./pages/ProjectDetail";
+import { Audits } from "./pages/Audits";
+import { AuditDetail } from "./pages/AuditDetail";
+import { Review } from "./pages/Review";
+import { Settings } from "./pages/Settings";
 
-function Header() {
+function Sidebar() {
   return (
-    <header className="topbar">
+    <aside className="sidebar">
       <NavLink to="/" className="brand" end>
         AES Lab
+        <small>Agent Engineering Standard Lab</small>
       </NavLink>
-      <nav className="topnav">
-        <NavLink to="/guide" end>
-          快速开始
+      <nav>
+        <NavLink to="/" end>
+          首页
         </NavLink>
-        <NavLink to="/diagnostics" end>
-          诊断信息
+        <NavLink to="/projects" end>
+          项目
+        </NavLink>
+        <NavLink to="/audits" end>
+          审计
+        </NavLink>
+        <NavLink to="/settings" end>
+          设置与诊断
         </NavLink>
       </nav>
-    </header>
+    </aside>
   );
 }
 
@@ -34,21 +46,31 @@ function Shell() {
         <h1>无法建立本地会话</h1>
         <p>trace_id：{traceId}</p>
         <p>请确认本地服务正在运行，或查看日志中的安全摘要。</p>
-        <button className="btn" onClick={retry}>
+        <button className="btn btn-primary" onClick={retry}>
           重试
         </button>
       </main>
     );
   }
   return (
-    <>
-      <Header />
-      <Routes>
-        <Route path="/" element={<Start />} />
-        <Route path="/guide" element={<Guide />} />
-        <Route path="/diagnostics" element={<Diagnostics />} />
-      </Routes>
-    </>
+    <div className="app-shell">
+      <Sidebar />
+      <main className="content">
+        <div className="content-inner">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/projects" element={<Projects />} />
+            <Route path="/projects/import" element={<ProjectImport />} />
+            <Route path="/projects/:projectId" element={<ProjectDetail />} />
+            <Route path="/audits" element={<Audits />} />
+            <Route path="/audits/:auditId" element={<AuditDetail />} />
+            <Route path="/audits/:auditId/review" element={<Review />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Dashboard />} />
+          </Routes>
+        </div>
+      </main>
+    </div>
   );
 }
 

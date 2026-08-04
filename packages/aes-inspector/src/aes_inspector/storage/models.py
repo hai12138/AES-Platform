@@ -26,6 +26,8 @@ class ProjectModel(Base):
     project_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     root_ref: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Full absolute path of the imported project (E2). Legacy rows may be empty.
+    root_path: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 

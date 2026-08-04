@@ -17,6 +17,7 @@ from aes_validator.storage.models import (
     AuditScoreModel,
     FindingEvidenceModel,
     FindingModel,
+    FindingReviewModel,
     ProjectDiagnosticModel,
     ProjectLockSnapshotModel,
     ValidatorRegistryModel,
@@ -263,6 +264,63 @@ class ValidatorRepository:
                 "validator_runs": runs,
             }
 
+    def get_review_decisions(self, audit_id: str) -> dict[str, dict[str, Any]]:
+        """Return {finding_id: {decision, note, reviewed_at}} for an audit."""
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(FindingReviewModel).where(
+                    FindingReviewModel.audit_id == audit_id
+                )
+            ).all()
+            return {
+                row.finding_id: {
+                    "decision": row.decision,
+                    "note": row.note,
+                    "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else "",
+                }
+                for row in rows
+            }
+
+    def upsert_review_decision(
+        self,
+        *,
+        audit_id: str,
+        finding_id: str,
+        decision: str,
+        note: str,
+    ) -> dict[str, Any]:
+        """Idempotently record or update a finding review decision."""
+        with self.handle.session() as session:
+            row = session.scalar(
+                select(FindingReviewModel).where(
+                    FindingReviewModel.audit_id == audit_id,
+                    FindingReviewModel.finding_id == finding_id,
+                )
+            )
+            now = _now()
+            if row is None:
+                session.add(
+                    FindingReviewModel(
+                        id=f"rv-{audit_id}-{finding_id[:24]}",
+                        audit_id=audit_id,
+                        finding_id=finding_id,
+                        decision=decision,
+                        note=note,
+                        reviewed_at=now,
+                    )
+                )
+            else:
+                row.decision = decision
+                row.note = note
+                row.reviewed_at = now
+        return {
+            "audit_id": audit_id,
+            "finding_id": finding_id,
+            "decision": decision,
+            "note": note,
+            "reviewed_at": now.isoformat(),
+        }
+
     def list_audits(self, project_id: str = "") -> list[dict[str, Any]]:
         with self.handle.session() as session:
             query = select(AuditModel)
@@ -277,6 +335,32 @@ class ValidatorRepository:
                     "standard_snapshot": row.standard_snapshot,
                     "status": row.status,
                     "started_at": row.started_at,
+                }
+                for row in rows
+            ]
+
+    def list_audits_with_score(self, project_id: str = "") -> list[dict[str, Any]]:
+        """Audit summaries enriched with the score payload (lightweight list)."""
+        with self.handle.session() as session:
+            query = select(AuditModel)
+            if project_id:
+                query = query.where(AuditModel.project_id == project_id)
+            rows = session.scalars(query.order_by(AuditModel.started_at.desc())).all()
+            score_rows = {
+                row.audit_id: _loads(row.payload, None)
+                for row in session.scalars(select(AuditScoreModel)).all()
+            }
+            return [
+                {
+                    "audit_id": row.audit_id,
+                    "project_id": row.project_id,
+                    "standard_release": row.standard_release,
+                    "status": row.status,
+                    "overall_status": (score_rows.get(row.audit_id) or {}).get(
+                        "overall_status", ""
+                    ),
+                    "started_at": row.started_at,
+                    "completed_at": row.completed_at,
                 }
                 for row in rows
             ]

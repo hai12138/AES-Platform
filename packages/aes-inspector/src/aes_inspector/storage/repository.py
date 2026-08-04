@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -52,7 +53,7 @@ class InspectorRepository:
         self.handle = handle
 
     def upsert_project(
-        self, project_id: str, *, name: str, root_ref: str
+        self, project_id: str, *, name: str, root_ref: str, root_path: str = ""
     ) -> None:
         with self.handle.session() as session:
             row = session.get(ProjectModel, project_id)
@@ -64,6 +65,7 @@ class InspectorRepository:
                         project_id=project_id,
                         name=name,
                         root_ref=root_ref,
+                        root_path=root_path,
                         created_at=now,
                         updated_at=now,
                     )
@@ -71,6 +73,8 @@ class InspectorRepository:
             else:
                 row.name = name
                 row.root_ref = root_ref
+                if root_path:
+                    row.root_path = root_path
                 row.updated_at = now
 
     def get_project(self, project_id: str) -> dict[str, Any] | None:
@@ -82,6 +86,7 @@ class InspectorRepository:
                 "project_id": row.project_id,
                 "name": row.name,
                 "root_ref": row.root_ref,
+                "root_path": row.root_path,
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
             }
@@ -96,9 +101,28 @@ class InspectorRepository:
                     "project_id": row.project_id,
                     "name": row.name,
                     "root_ref": row.root_ref,
+                    "root_path": row.root_path,
                 }
                 for row in rows
             ]
+
+    def get_project_by_path(self, root_path: str) -> dict[str, Any] | None:
+        """Return the project whose full path matches, if already imported."""
+        resolved = str(Path(root_path).expanduser().resolve())
+        with self.handle.session() as session:
+            row = session.scalar(
+                select(ProjectModel).where(ProjectModel.root_path == resolved)
+            )
+            if row is None:
+                return None
+            return {
+                "project_id": row.project_id,
+                "name": row.name,
+                "root_ref": row.root_ref,
+                "root_path": row.root_path,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            }
 
     def create_scan(
         self,

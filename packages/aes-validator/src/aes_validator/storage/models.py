@@ -212,6 +212,32 @@ class AuditComparisonModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
+class FindingReviewModel(Base):
+    """Per-finding review decision (E2). Audits stay immutable; decisions are
+    an idempotent layer on top (upsert on the audit_id+finding_id key)."""
+
+    __tablename__ = "finding_reviews"
+    __table_args__ = (
+        UniqueConstraint("audit_id", "finding_id", name="uq_finding_review"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    audit_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("audits.audit_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    finding_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("findings.finding_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class ProjectLockSnapshotModel(Base):
     __tablename__ = "project_lock_snapshots"
     __table_args__ = (

@@ -3,7 +3,10 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-  base: "./",
+  // Absolute base so deep client-side routes (e.g. /projects/import) load
+  // their assets correctly: a relative "./assets/..." would resolve against
+  // the current URL and 404 on direct navigation to a nested route.
+  base: "/",
   build: {
     outDir: "dist",
     emptyOutDir: true,

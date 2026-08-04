@@ -104,6 +104,16 @@ class ProductServices:
             "health": health["overall"],
         }
 
+    def ensure_standard_release(self) -> dict[str, Any]:
+        """Idempotently seed the curated standards and initial release.
+
+        The DB schema may exist (migrations auto-run at startup) before the
+        standard release has been seeded, which would make ``aes audit`` fail
+        with a cryptic "no standard release" error. Seeding is idempotent, so
+        this can safely be called before creating an audit.
+        """
+        return self._ensure_standard_release()
+
     def setup_run(self, *, mode: str = "standard") -> dict[str, Any]:
         self.dirs.ensure()
         self._open()
