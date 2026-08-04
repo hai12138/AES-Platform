@@ -11,7 +11,10 @@ import pytest
 import aes_core.resources as resources
 
 
-def test_dev_mode_resolution() -> None:
+def test_dev_mode_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Never let ambient env overrides redirect the dev-mode resolution.
+    monkeypatch.delenv(resources.RESOURCE_ROOT_ENV, raising=False)
+    monkeypatch.delenv(resources.WEB_ASSETS_ENV, raising=False)
     assert resources.packaged_mode() is False
     root = resources.resources_root()
     assert (root / "skills").is_dir()

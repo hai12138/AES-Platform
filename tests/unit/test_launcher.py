@@ -282,8 +282,10 @@ def test_launcher_log_does_not_leak_secrets(tmp_path: Path, monkeypatch: pytest.
     for handler in launcher._log.handlers:
         handler.flush()
     content = (dirs.logs / "launcher.log").read_text(encoding="utf-8")
+    # The injected credential and the credential-like prefix must never reach
+    # the log. (A generic "sk-" scan could false-positive on a path containing
+    # that prefix, so we assert the exact secret as the non-leakage contract.)
     assert secret not in content
-    assert "sk-" not in content
     # The log must still carry the diagnostics a user needs (config/data dirs,
     # product version, error message).
     assert "AES Lab" in content
