@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import { useApi, useToast } from "../lib/hooks";
-import { Badge, Card, ErrorBanner, Loading, ToastStack } from "../components/ui";
+import { Badge, Card, ErrorBanner, Loading, ModuleGuide, ToastStack } from "../components/ui";
 
 export function Hosts() {
   const { data, loading, error, reload } = useApi(() => api.e3Hosts(), []);
@@ -35,8 +35,21 @@ export function Hosts() {
 
   return (
     <div>
-      <h1 className="page-title">Agent Hosts</h1>
-      <p className="page-subtitle">已注册的 Agent Host 适配器与能力</p>
+      <h1 className="page-title">Coding Agent 执行器</h1>
+      <p className="page-subtitle">Agent Host · 谁接收任务并修改代码</p>
+
+      <ModuleGuide
+        title="谁负责编码？"
+        when="首次使用前检测本机已安装的执行器"
+        affects="执行方案的执行器选择、任务运行、模型注入（若执行器支持 Provider 注入）"
+        beginner="逐个点击「检测」，确认你准备使用的执行器已安装；再在「执行方案」中选用。"
+      >
+        <p>
+          Coding Agent 执行器（Agent Host）接收 AES 下发的任务并修改业务代码。不同的执行器能力不同：
+          是否支持结构化事件、是否自己管理模型（<strong>模型由 Coding Agent 执行器管理</strong>）等。
+          若执行器自己管理模型，你无需为它配置模型服务。
+        </p>
+      </ModuleGuide>
 
       {error && <ErrorBanner message={error} />}
       {loading && !data && <Loading />}

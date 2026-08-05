@@ -1,15 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type ReviewFinding, type ReviewGuidance } from "../api/client";
+import { api, type FixTaskDraft, type ReviewFinding, type ReviewGuidance } from "../api/client";
 import { useApi, useToast } from "../lib/hooks";
-import {
-  auditStatusMeta,
-  REVIEW_REQUIRED_EXPLANATION,
-  severityTone,
-} from "../lib/status";
+import { auditStatusMeta, REVIEW_REQUIRED_EXPLANATION, severityTone } from "../lib/status";
 import {
   Badge,
   Card,
+  Dialog,
   EmptyState,
   ErrorBanner,
   InfoBanner,
@@ -59,15 +56,27 @@ export function Review() {
   const guidanceApi = useApi<{ guidance: ReviewGuidance }>(() => api.reviewGuidance(auditId), [auditId]);
   const { items, push, remove } = useToast();
   const [pending, setPending] = useState<string | null>(null);
-  const [fixBusy, setFixBusy] = useState(false);
+
+  // Bulk operations (S13 §6).
+  const [severity, setSeverity] = useState("");
+  const [category, setCategory] = useState("");
+  const [bulkConfirm, setBulkConfirm] = useState<{
+    decision: "APPROVED" | "REJECTED";
+    findingIds: string[];
+    label: string;
+  } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Fix-task draft (preview before create, idempotent).
+  const [draft, setDraft] = useState<FixTaskDraft | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
 
   async function act(finding: ReviewFinding, decision: "APPROVED" | "REJECTED") {
     setPending(finding.finding_id);
     try {
-      const result = await api.applyReview(auditId, finding.finding_id, decision);
+      await api.applyReview(auditId, finding.finding_id, decision);
       push("ok", decision === "APPROVED" ? "已批准该发现项" : "已拒绝该发现项（记录原因，不执行）");
       reload();
-      void result;
     } catch (err) {
       push("err", err instanceof Error ? err.message : "操作失败");
     } finally {
@@ -75,29 +84,75 @@ export function Review() {
     }
   }
 
-  async function createFixTask() {
-    if (!review) return;
-    const approved = review.findings.filter((f) => f.requires_action && f.decision === "APPROVED");
-    setFixBusy(true);
+  const review = data?.review ?? null;
+  const actionable = (review?.findings ?? []).filter((finding) => finding.requires_action);
+  const filtered = actionable.filter(
+    (f) => (!severity || f.severity === severity) && (!category || f.category === category),
+  );
+
+  async function runBulk() {
+    if (!bulkConfirm) return;
+    setBulkBusy(true);
     try {
-      const result = await api.createFixTask(auditId, approved.map((f) => f.finding_id));
+      await api.applyReviewBatch(auditId, bulkConfirm.decision, {
+        finding_ids: bulkConfirm.findingIds,
+      });
+      push(
+        "ok",
+        bulkConfirm.decision === "APPROVED"
+          ? `已批量批准 ${bulkConfirm.findingIds.length} 个发现项`
+          : `已批量拒绝 ${bulkConfirm.findingIds.length} 个发现项（记录原因，不执行）`,
+      );
+      setBulkConfirm(null);
+      reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "批量操作失败");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function openDraft(findingIds: string[]) {
+    setDraftBusy(true);
+    try {
+      const result = await api.fixTaskDraft(auditId, findingIds);
+      setDraft(result);
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "生成任务草案失败");
+    } finally {
+      setDraftBusy(false);
+    }
+  }
+
+  async function confirmDraft() {
+    if (!draft) return;
+    setDraftBusy(true);
+    try {
+      const result = await api.createFixTask(auditId, draft.finding_ids, {
+        execution_profile_id: draft.execution_profile_id || undefined,
+        priority: draft.priority,
+        max_rounds: draft.max_rounds,
+        test_command: draft.test_command,
+      });
       push("ok", "已创建修复任务（尚未执行）");
+      setDraft(null);
+      reload();
       navigate(`/tasks/${result.task.task_id}`);
     } catch (err) {
       push("err", err instanceof Error ? err.message : "创建修复任务失败");
     } finally {
-      setFixBusy(false);
+      setDraftBusy(false);
     }
   }
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
-  if (!data) return <ErrorBanner message="审查不存在" />;
+  if (!data || !review) return <ErrorBanner message="审查不存在" />;
 
-  const review = data.review;
   const statusMeta = auditStatusMeta(review.status);
-  const actionable = review.findings.filter((finding) => finding.requires_action);
   const approved = actionable.filter((finding) => finding.decision === "APPROVED");
+  const categories = Array.from(new Set(actionable.map((f) => f.category))).sort();
+  const severities = Array.from(new Set(actionable.map((f) => f.severity))).sort();
   const allDecided = review.pending_review === 0 && review.total_requires_action > 0;
   const guidance = guidanceApi.data?.guidance ?? null;
 
@@ -132,24 +187,93 @@ export function Review() {
       {review.pending_review > 0 && (
         <InfoBanner>{REVIEW_REQUIRED_EXPLANATION}</InfoBanner>
       )}
+
+      {/* -------- 批量操作工具栏 -------- */}
+      {actionable.length > 0 && (
+        <Card className="mb-4" title="批量操作（二次确认后生效，只记录决策，不改代码）">
+          <div className="filter-bar">
+            <select className="select" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+              <option value="">全部严重级别</option>
+              {severities.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">全部类别</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <span className="muted">
+              当前筛选命中 {filtered.length} 项
+              {(severity || category) && `（共 ${actionable.length} 项待处理）`}
+            </span>
+          </div>
+          <div className="actions" style={{ margin: "0" }}>
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={filtered.length === 0}
+              onClick={() =>
+                setBulkConfirm({
+                  decision: "APPROVED",
+                  findingIds: filtered.map((f) => f.finding_id),
+                  label: `批准当前筛选的 ${filtered.length} 个发现项`,
+                })
+              }
+            >
+              全部批准
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={filtered.length === 0}
+              onClick={() =>
+                setBulkConfirm({
+                  decision: "REJECTED",
+                  findingIds: filtered.map((f) => f.finding_id),
+                  label: `拒绝当前筛选的 ${filtered.length} 个发现项`,
+                })
+              }
+            >
+              全部拒绝
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
+              disabled={filtered.length === 0}
+              onClick={() =>
+                setBulkConfirm({
+                  decision: "APPROVED",
+                  findingIds: filtered.map((f) => f.finding_id),
+                  label: `按筛选结果批量批准（${filtered.length} 项）`,
+                })
+              }
+            >
+              按筛选结果批量批准
+            </button>
+            {approved.length > 0 && (
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={draftBusy}
+                onClick={() => void openDraft(approved.map((f) => f.finding_id))}
+              >
+                {draftBusy ? "生成草案中…" : "从已批准问题创建修复任务"}
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
       {allDecided && (
         <Card title="下一步" className="mt-4">
           <p className="muted">所有需要处理的发现项均已完成决策。</p>
           {approved.length > 0 ? (
-            <>
-              <p className="muted">
-                已批准 {approved.length} 个发现项。你可以把它们汇总为一个修复任务：
-                AES 会生成计划，经你批准后才由 Agent Host 修改代码。
-              </p>
-              <div className="actions" style={{ marginTop: "0.75rem" }}>
-                <button className="btn btn-primary" onClick={() => void createFixTask()} disabled={fixBusy}>
-                  {fixBusy ? "创建中…" : "创建修复任务（计划→批准→执行）"}
-                </button>
-                <Link className="btn btn-secondary" to="/tasks">
-                  进入 Agent 执行
-                </Link>
-              </div>
-            </>
+            <p className="muted">
+              已批准 {approved.length} 个发现项。你可以把它们汇总为一个修复任务草案：
+              先预览并调整，再批准创建（不会直接启动 Agent）。
+            </p>
           ) : (
             <p className="muted">未批准任何发现项，无需修复任务。证据与记录均保留。</p>
           )}
@@ -165,7 +289,7 @@ export function Review() {
           </p>
         </EmptyState>
       ) : (
-        actionable.map((finding) => (
+        filtered.map((finding) => (
           <div className="finding" key={finding.finding_id}>
             <div className="finding-header">
               <Badge label={finding.severity} tone={severityTone(finding.severity)} />
@@ -179,6 +303,11 @@ export function Review() {
                   label={finding.decision === "APPROVED" ? "已批准" : "已拒绝"}
                   tone={finding.decision === "APPROVED" ? "ok" : "err"}
                 />
+              )}
+              {finding.task_id && (
+                <Link className="link" to={`/tasks/${finding.task_id}`}>
+                  <Badge label={`已关联任务 ${finding.task_id}`} tone="info" />
+                </Link>
               )}
             </div>
             {finding.description && (
@@ -213,6 +342,83 @@ export function Review() {
             </div>
           </div>
         ))
+      )}
+
+      {/* -------- 批量操作二次确认 -------- */}
+      {bulkConfirm && (
+        <Dialog
+          title={bulkConfirm.label}
+          danger={bulkConfirm.decision === "REJECTED"}
+          onCancel={() => setBulkConfirm(null)}
+          onConfirm={() => void runBulk()}
+          confirmLabel={bulkBusy ? "处理中…" : bulkConfirm.decision === "APPROVED" ? "确认批准" : "确认拒绝"}
+          busy={bulkBusy}
+        >
+          <p>
+            将影响 {bulkConfirm.findingIds.length} 个发现项。该操作只记录你的决策，
+            不会修改任何代码，也不会自动启动 Agent。
+          </p>
+          <p className="muted">已被拒/已批准的发现项不会重复写入；随时可在审查页重新决策。</p>
+        </Dialog>
+      )}
+
+      {/* -------- 修复任务草案预览 -------- */}
+      {draft && (
+        <Dialog
+          title="修复任务草案（预览与调整后再创建）"
+          onCancel={() => setDraft(null)}
+          onConfirm={() => void confirmDraft()}
+          confirmLabel={draftBusy ? "创建中…" : "批准创建"}
+          busy={draftBusy}
+        >
+          <p className="muted">
+            草案尚未创建任何任务；批准后才会创建任务（仍需生成计划→批准→才执行）。
+          </p>
+          {draft.already_linked.length > 0 && (
+            <p className="error-banner">
+              {draft.already_linked.length} 个发现项已关联其他任务，不会重复生成。
+            </p>
+          )}
+          <div className="field">
+            <label>任务目标</label>
+            <textarea className="textarea" rows={4} value={draft.goal} readOnly />
+          </div>
+          <div className="field">
+            <label>建议修改文件范围</label>
+            <p className="mono">{draft.files_allowed.join("、") || "—"}</p>
+          </div>
+          <div className="field">
+            <label>验收标准</label>
+            <ul className="checks" style={{ margin: 0 }}>
+              {draft.acceptance_criteria.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="field">
+            <label>测试命令</label>
+            <p className="mono">{draft.test_command}</p>
+          </div>
+          <div className="field">
+            <label>优先级 / 执行方案 / 轮次 / 预算</label>
+            <p className="muted">
+              {draft.priority} · {draft.execution_profile_name || "未指定执行方案（默认）"} ·{" "}
+              最多 {draft.max_rounds} 轮 · {draft.budget.max_model_requests} 请求（
+              {draft.budget.allow_paid_overage ? "允许超额" : "禁止超额"}）
+            </p>
+          </div>
+          <div className="field">
+            <label>Findings 引用（{draft.findings.length} 项）</label>
+            <ul className="checks" style={{ margin: 0 }}>
+              {draft.findings.map((f) => (
+                <li key={f.finding_id}>
+                  <span className="mono">{f.rule_id}</span> · {f.title}{" "}
+                  {f.file_path ? `（${f.file_path}）` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Dialog>
       )}
 
       <Card title="说明" className="mt-4">

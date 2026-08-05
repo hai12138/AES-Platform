@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, type ArchitectureProposal } from "../api/client";
+import { api, type ArchitectureProposal, type PlanningModelStatus } from "../api/client";
 import { useToast } from "../lib/hooks";
-import { Badge, Card, ErrorBanner, InfoBanner, ToastStack } from "../components/ui";
+import { Badge, Card, Dialog, ErrorBanner, InfoBanner, ToastStack } from "../components/ui";
 
 const EXAMPLE = "创建一个 Python FastAPI 项目，包含用户登录、JWT、PostgreSQL、Docker 和基础测试。";
 
@@ -23,13 +23,43 @@ export function ProjectCreate() {
   const [error, setError] = useState("");
   const [proposal, setProposal] = useState<ArchitectureProposal | null>(null);
   const [target, setTarget] = useState("");
+  const [pythonRuntime, setPythonRuntime] = useState("");
   const [created, setCreated] = useState<{ project_id: string } | null>(null);
+
+  // AES 规划模型可用性诊断 (S13 §4): never silently degrade to the template.
+  const [diagnosis, setDiagnosis] = useState<PlanningModelStatus | null>(null);
+  const [templateConfirm, setTemplateConfirm] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .e3PlanningModelStatus()
+      .then((status) => {
+        if (!cancelled) setDiagnosis(status);
+      })
+      .catch(() => {
+        /* diagnosis is best-effort; generation still runs */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function generate() {
     if (!prompt.trim()) {
       setError("请先描述你的项目需求");
       return;
     }
+    if (diagnosis && !diagnosis.available) {
+      // Planning model is unusable — require an explicit choice instead of
+      // silently using the built-in template.
+      setTemplateConfirm(true);
+      return;
+    }
+    await runGenerate();
+  }
+
+  async function runGenerate() {
     setBusy("generate");
     setError("");
     try {
@@ -54,7 +84,12 @@ export function ProjectCreate() {
     setBusy("create");
     setError("");
     try {
-      const result = await api.projectCreate(prompt.trim(), proposal.architecture, target.trim());
+      const result = await api.projectCreate(
+        prompt.trim(),
+        proposal.architecture,
+        target.trim(),
+        { python_runtime: pythonRuntime.trim() || undefined },
+      );
       setCreated(result.project);
       push("ok", "项目已创建并导入 AES");
       navigate(`/projects/${result.project.project_id}`);
@@ -73,6 +108,34 @@ export function ProjectCreate() {
       <p className="page-subtitle">
         用自然语言描述你的项目，AES 先生成可审查的架构方案，你批准后才开始写文件。
       </p>
+
+      {diagnosis && !diagnosis.available && (
+        <Card className="mb-4">
+          <p className="error-banner" style={{ marginBottom: "0.5rem" }}>
+            当前未配置可用的 AES 规划模型。
+          </p>
+          <p className="muted">
+            这不代表 Coding Agent 无法使用模型。
+            你可以：1. 前往模型服务配置并测试；2. 明确选择使用内置模板；3. 取消生成。
+          </p>
+          {diagnosis.failed_connections.length > 0 && (
+            <p className="muted">
+              未就绪连接：{" "}
+              {diagnosis.failed_connections
+                .map((c) => `${c.name}（${c.status}）`)
+                .join("、")}
+            </p>
+          )}
+          <div className="actions" style={{ margin: "0.5rem 0 0" }}>
+            <Link className="btn btn-sm btn-secondary" to="/providers">
+              立即配置模型服务
+            </Link>
+            <span className="hint">
+              使用内置模板会在方案中持续标记生成来源，不会静默替换。
+            </span>
+          </div>
+        </Card>
+      )}
 
       <Card title="1. 描述需求">
         <InfoBanner>
@@ -264,6 +327,21 @@ export function ProjectCreate() {
             </p>
           </div>
 
+          <div className="field">
+            <label htmlFor="create-python">项目 Python 解释器路径（可选）</label>
+            <input
+              id="create-python"
+              className="input"
+              placeholder="如 C:\\path\\to\\python.exe（打包版测试执行优先使用）"
+              value={pythonRuntime}
+              onChange={(event) => setPythonRuntime(event.target.value)}
+              disabled={busy === "create"}
+            />
+            <p className="hint">
+              留空则按「项目 .venv → 配置的 Python Runtime → PATH 探测」自动解析。
+            </p>
+          </div>
+
           {error && <ErrorBanner message={error} />}
 
           <div className="actions">
@@ -306,6 +384,34 @@ export function ProjectCreate() {
           </Link>
         </Card>
       )}
+
+      {/* -------- 规划模型不可用：明确选择使用模板 -------- */}
+      {templateConfirm && (
+        <Dialog
+          title="当前未配置可用的 AES 规划模型"
+          onCancel={() => setTemplateConfirm(false)}
+          onConfirm={() => {
+            setTemplateConfirm(false);
+            void runGenerate();
+          }}
+          confirmLabel="我明确选择使用内置模板"
+        >
+          <p className="muted">
+            这不代表 Coding Agent 无法使用模型。你可以：前往模型服务配置并测试；
+            或明确选择使用内置模板生成架构方案（方案会持续标记生成来源为「内置模板」）。
+          </p>
+          <div className="actions" style={{ margin: "0.75rem 0 0" }}>
+            <Link
+              className="btn btn-sm btn-secondary"
+              to="/providers"
+              onClick={() => setTemplateConfirm(false)}
+            >
+              前往模型服务配置
+            </Link>
+          </div>
+        </Dialog>
+      )}
+
       <ToastStack items={items} onRemove={remove} />
     </div>
   );

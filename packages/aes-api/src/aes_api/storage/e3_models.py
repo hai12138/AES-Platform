@@ -69,6 +69,36 @@ class ProviderProfileModel(Base):
     payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
 
 
+class ProviderConnectionModel(Base):
+    """A model-service CONNECTION: one instance of a provider adapter.
+
+    The old model_provider_configurations table keeps a single config per
+    provider_type as the legacy fallback; provider_connections is the primary,
+    multi-instance model-service management surface (0019).
+    """
+
+    __tablename__ = "provider_connections"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connection_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    profile_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    base_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    model: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    secret_ref: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    request_timeout: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="UNCONFIGURED")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Model-usage role: planning | review | coding | any
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False, default="any")
+    last_test_result: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+
+
 class ExecutionProfileModel(Base):
     __tablename__ = "execution_profiles"
 
@@ -78,6 +108,7 @@ class ExecutionProfileModel(Base):
     host_type: Mapped[str] = mapped_column(String(64), nullable=False)
     provider_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     provider_profile: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    provider_connection_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     model: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     provider_control_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="HOST_MANAGED")
     max_model_requests: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
@@ -213,6 +244,11 @@ class TaskTestResultModel(Base):
     # "primary" = the task's test command; "evidence" = a per-criterion
     # evidence command bound to an acceptance criterion.
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="primary")
+    # Packaged test-executor resolution (0019): the original command, the
+    # resolved command, the resolved interpreter path and its provenance.
+    resolved_command: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    python_path: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    env_source: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
 

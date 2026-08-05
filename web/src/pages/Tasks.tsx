@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useApi, useToast } from "../lib/hooks";
-import { formatDate } from "../lib/status";
-import { ErrorBanner, InfoBanner, Loading, ToastStack } from "../components/ui";
+import { formatDate, taskStatusMeta } from "../lib/status";
+import { ErrorBanner, InfoBanner, Loading, ModuleGuide, ToastStack } from "../components/ui";
 
 interface TaskTemplate {
   id: string;
@@ -125,6 +125,18 @@ export function Tasks() {
       <h1 className="page-title">任务</h1>
       <p className="page-subtitle">受控代码任务：描述目标 → 生成计划 → 确认范围 → Agent 执行 → 查看结果</p>
 
+      <ModuleGuide
+        title="任务治理闭环"
+        when="需要让 Coding Agent 修改代码时"
+        affects="文件范围、测试命令、预算、执行方案与最终验收"
+        beginner="新建任务 → 生成计划 → 批准计划 → 启动执行；任务不会自动完成，需经独立审查与你最终批准。"
+      >
+        <p>
+          任务是治理闭环的核心：AES 监督执行、独立测试、独立审查并保护完成状态；
+          Coding Agent 无法自决完成，最终由你批准。状态如「待最终批准」会给出下一步操作。
+        </p>
+      </ModuleGuide>
+
       {error && <ErrorBanner message={error} />}
       {loading && !data && <Loading />}
       {!loading && !error && data && (
@@ -185,7 +197,9 @@ export function Tasks() {
                       </td>
                       <td className="mono">{task.project_id.slice(0, 16)}</td>
                       <td>
-                        <span className="badge badge-info">{task.status}</span>
+                        <span className={`badge badge-${taskStatusMeta(task.status).tone}`}>
+                          {taskStatusMeta(task.status).label}
+                        </span>
                       </td>
                       <td>{formatDate(task.created_at as unknown as string)}</td>
                       <td>

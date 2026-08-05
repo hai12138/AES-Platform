@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorBanner,
   Loading,
+  ModuleGuide,
   ToastStack,
 } from "../components/ui";
 
@@ -38,6 +39,18 @@ export function Dashboard() {
     <div>
       <h1 className="page-title">首页</h1>
       <p className="page-subtitle">AES Lab 本地工作区状态与常用操作</p>
+
+      <ModuleGuide
+        title="首页概览"
+        when="首次使用先初始化工作区；日常从项目/任务进入治理闭环"
+        affects="本地数据库、内置标准与全部配置"
+        beginner="若提示「工作区未初始化」，点击初始化；然后到「创建项目」用自然语言描述需求。"
+      >
+        <p>
+          AES 负责规划、约束、调度、监督、测试、审查、纠偏与验收；
+          Coding Agent 创建和修改业务代码；模型服务为 AES 或支持注入的执行器提供模型能力。
+        </p>
+      </ModuleGuide>
 
       {error && <ErrorBanner message={error} />}
       {loading && !data && <Loading />}

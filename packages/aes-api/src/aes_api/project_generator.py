@@ -227,9 +227,10 @@ class ProjectGeneratorService:
     ) -> dict[str, Any]:
         """Produce a reviewable architecture proposal (spec only, no writes).
 
-        Prefers a configured Model Provider via the generic registry; falls back
-        to the deterministic template when no provider is available or the call
-        fails (degradation must never block the user).
+        Prefers a configured AES planning model (a model-service connection with
+        purpose planning/any); falls back to the deterministic template when no
+        planning model is usable or the call fails (degradation must never
+        block the user, but it is never silent — the reason names the state).
         """
         if not prompt or not prompt.strip():
             raise ProjectGenerationError("PROMPT_REQUIRED", "请输入项目需求描述")
@@ -238,35 +239,114 @@ class ProjectGeneratorService:
         model_result = self._try_model_architecture(prompt, execution_profile_id)
         if model_result is not None:
             return model_result
+        diagnosis = self.product.e3.planning_model_status()
+        reason = (
+            "未配置可用的 AES 规划模型，已使用内置模板生成。\n"
+            "这不代表 Coding Agent 无法使用模型。\n"
+            "你可以：1. 前往模型服务配置并测试；2. 明确选择使用内置模板；3. 取消生成。"
+        )
+        if diagnosis.get("failed_connections"):
+            names = "、".join(
+                f"{f.get('name', '')}（{f.get('status', '')}）"
+                for f in diagnosis["failed_connections"]
+            )
+            reason += f"\n未就绪连接：{names}"
         return {
             "architecture": deterministic_architecture(prompt),
             "source": "template",
-            "reason": "未配置可用的 Model Provider 或模型调用失败，已使用内置模板生成。",
+            "reason": reason,
+            "planning_diagnosis": diagnosis,
+        }
+
+    @staticmethod
+    def _best_connection(e3: Any) -> dict[str, Any] | None:
+        connections = e3.repo.list_provider_connections()
+        # Deterministic is offline/replay-only, never a real planning model.
+        real = [c for c in connections if c.get("provider_type") != "deterministic"]
+        for purpose in ("planning", "any"):
+            for c in real:
+                if (c.get("purpose") == purpose and c.get("enabled")
+                        and c.get("status") == "CONFIGURED"):
+                    return c
+        for c in real:
+            if c.get("is_default") and c.get("enabled") and c.get("status") == "CONFIGURED":
+                return c
+        return None
+
+    def _resolve_planning_source(
+        self, e3: Any, execution_profile_id: str
+    ) -> dict[str, Any] | None:
+        """Resolve the model source for architecture generation (S13 §3/§4).
+
+        Preference: the execution profile's pinned connection -> the best
+        planning/any connection -> the legacy single config (profile provider
+        then any configured config).
+        """
+        profile = None
+        if execution_profile_id:
+            profile = e3.repo.get_execution_profile(execution_profile_id)
+            conn_id = (profile or {}).get("provider_connection_id", "")
+            if conn_id:
+                connection = e3.repo.get_provider_connection(conn_id)
+                if (connection and connection.get("enabled")
+                        and connection.get("status") == "CONFIGURED"
+                        and connection.get("provider_type") != "deterministic"):
+                    return self._source_from_connection(connection)
+        connection = self._best_connection(e3)
+        if connection is not None:
+            return self._source_from_connection(connection)
+        if profile and profile.get("provider_type"):
+            config = e3.repo.get_provider_config(profile["provider_type"])
+            if config and config.get("status") == "CONFIGURED":
+                return self._source_from_config(config)
+        for config in e3.repo.list_provider_configs():
+            if config.get("status") == "CONFIGURED":
+                return self._source_from_config(config)
+        return None
+
+    @staticmethod
+    def _source_from_connection(connection: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "connection_id": connection["connection_id"],
+            "provider_type": connection["provider_type"],
+            "profile_id": connection.get("profile_id", ""),
+            "base_url": connection.get("base_url", ""),
+            "model": connection.get("model", ""),
+            "secret_ref": connection.get("secret_ref", ""),
+            "request_timeout": connection.get("request_timeout", 30),
+        }
+
+    @staticmethod
+    def _source_from_config(config: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "provider_type": config["provider_type"],
+            "profile_id": config.get("profile_id", ""),
+            "base_url": config.get("base_url", ""),
+            "model": config.get("model", ""),
+            "secret_ref": config.get("secret_ref", ""),
+            "request_timeout": config.get("request_timeout", 30),
         }
 
     def _try_model_architecture(self, prompt: str, execution_profile_id: str) -> dict[str, Any] | None:
         e3 = self.product.e3
-        provider_type, profile = self._resolve_provider(e3, execution_profile_id)
-        if provider_type is None:
+        source = self._resolve_planning_source(e3, execution_profile_id)
+        if source is None or not source.get("base_url") or not source.get("model"):
             return None
-        config = e3.repo.get_provider_config(provider_type)
-        if config is None or not config.get("base_url") or not config.get("model"):
-            return None
-        adapter = e3.providers.get(provider_type)
+        adapter = e3.providers.get(source["provider_type"])
         try:
             response = adapter.create_completion(
                 ModelRequest(
-                    model=config["model"],
+                    model=source["model"],
                     messages=[
                         {"role": "system", "content": _ARCHITECTURE_SYSTEM_PROMPT},
                         {"role": "user", "content": f"项目需求：\n{prompt}"},
                     ],
                     max_tokens=1400,
                     temperature=0.2,
-                    base_url=config.get("base_url", ""),
-                    secret_ref=config.get("secret_ref", ""),
-                    api_key=e3._resolve_secret(config.get("secret_ref", "")),
-                    request_timeout=config.get("request_timeout", 30),
+                    base_url=source.get("base_url", ""),
+                    secret_ref=source.get("secret_ref", ""),
+                    api_key=e3._resolve_secret(source.get("secret_ref", "")),
+                    request_timeout=source.get("request_timeout", 30),
                 )
             )
         except Exception:  # noqa: BLE001 - degrade to template, never block
@@ -278,19 +358,10 @@ class ProjectGeneratorService:
             "architecture": architecture,
             "source": "model",
             "reason": "已由配置的模型服务生成。",
-            "provider_type": provider_type,
-            "profile_id": profile or config.get("profile_id", ""),
+            "provider_type": source["provider_type"],
+            "profile_id": source.get("profile_id", ""),
+            "connection_id": source.get("connection_id", ""),
         }
-
-    def _resolve_provider(self, e3: Any, execution_profile_id: str) -> tuple[str | None, str]:
-        if execution_profile_id:
-            profile = e3.repo.get_execution_profile(execution_profile_id)
-            if profile and profile.get("provider_type"):
-                return profile["provider_type"], profile["provider_profile"]
-        for config in e3.repo.list_provider_configs():
-            if config.get("status") == "CONFIGURED":
-                return config["provider_type"], config.get("profile_id", "")
-        return None, ""
 
     # ------------------------------------------------------------ creation
 
@@ -301,6 +372,7 @@ class ProjectGeneratorService:
         target_path: str,
         execution_profile_id: str = "",
         test_command: str = "",
+        python_runtime: str = "",
     ) -> dict[str, Any]:
         """Create a CONTROLLED TASK for the approved architecture.
 
@@ -323,6 +395,12 @@ class ProjectGeneratorService:
         # AES writes ONLY control metadata, never business code.
         control_dir = root / ".aes"
         control_dir.mkdir(parents=True, exist_ok=True)
+        runtime = {}
+        if python_runtime and python_runtime.strip():
+            # A project-specified interpreter: the packaged test executor and
+            # the Coding Agent resolver consult this FIRST (S13 §5), so the
+            # project can pin the exact Python its tests must run under.
+            runtime["python"] = python_runtime.strip()
         (control_dir / "project.json").write_text(
             json.dumps(
                 {
@@ -330,6 +408,8 @@ class ProjectGeneratorService:
                     "prompt": prompt,
                     "status": "AWAITING_AGENT",
                     "created_by": "aes-governance",
+                    "source": architecture.get("source", "template"),
+                    "runtime": runtime,
                 },
                 ensure_ascii=False,
                 indent=2,

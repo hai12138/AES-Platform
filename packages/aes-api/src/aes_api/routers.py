@@ -72,7 +72,10 @@ def register_routers(app: Any, context: AppContext) -> None:
 
     @app.exception_handler(TaskError)
     async def task_error_handler(_request: Request, exc: TaskError) -> Any:
-        return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
+        return JSONResponse(
+            {"error": exc.message, "code": exc.code, "hint": getattr(exc, "hint", "")},
+            status_code=exc.status,
+        )
 
     # ---- local session bootstrap (RC2) ------------------------------------
     session_router = APIRouter(prefix="/api/v1/session", tags=["session"])
@@ -307,13 +310,44 @@ def register_routers(app: Any, context: AppContext) -> None:
         )
         return result
 
+    @audits.post("/{audit_id}/review/batch")
+    def audit_review_apply_batch(audit_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Bulk approve/reject. Either explicit finding_ids or a filter
+        (severity/category/file) selects the actionable subset; every bulk
+        action is a plain upsert (idempotent) and never touches code."""
+        return e2.apply_review_batch(
+            audit_id,
+            str(payload.get("decision", "")),
+            finding_ids=list(payload.get("finding_ids") or []),
+            filter=payload.get("filter") or {},
+            note=str(payload.get("note", "")),
+        )
+
     @audits.get("/{audit_id}/review-guidance")
     def audit_review_guidance(audit_id: str) -> dict[str, Any]:
         return {"guidance": e2.review_guidance()}
 
+    @audits.post("/{audit_id}/fix-task-draft")
+    def audit_review_fix_task_draft(audit_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Preview a repair-task draft (goal / findings / evidence / scope /
+        acceptance / test command / priority / budget) before the user creates
+        it. Nothing is written."""
+        return e2.build_fix_task_draft(
+            audit_id,
+            list(payload.get("finding_ids", [])),
+            execution_profile_id=str(payload.get("execution_profile_id", "")),
+        )
+
     @audits.post("/{audit_id}/fix-task")
     def audit_review_fix_task(audit_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return e2.create_fix_task(audit_id, list(payload.get("finding_ids", [])))
+        return e2.create_fix_task(
+            audit_id,
+            list(payload.get("finding_ids", [])),
+            execution_profile_id=str(payload.get("execution_profile_id", "")),
+            priority=str(payload.get("priority", "MEDIUM")),
+            max_rounds=int(payload.get("max_rounds") or 3),
+            test_command=str(payload.get("test_command", "")),
+        )
 
     app.include_router(audits)
 
@@ -368,6 +402,7 @@ def register_routers(app: Any, context: AppContext) -> None:
             str(payload.get("target_path", "")),
             str(payload.get("execution_profile_id", "")),
             str(payload.get("test_command", "")),
+            str(payload.get("python_runtime", "")),
         )
 
     @projects.get("/workspace")
@@ -592,6 +627,57 @@ def register_routers(app: Any, context: AppContext) -> None:
     @e3.post("/providers/{provider_type}/remove")
     def e3_provider_remove(provider_type: str) -> dict[str, Any]:
         return services.e3.remove_provider_config(provider_type)
+
+    # ---- model-service connections (multi-instance, S13 §2) ---------------
+    @e3.get("/model-services")
+    def e3_model_connections_list() -> dict[str, Any]:
+        return {"connections": services.e3.list_model_connections()}
+
+    @e3.post("/model-services")
+    def e3_model_connections_create(payload: dict[str, Any]) -> dict[str, Any]:
+        return {"connection": services.e3.create_model_connection(payload)}
+
+    @e3.get("/model-services/{connection_id}")
+    def e3_model_connection_get(connection_id: str) -> dict[str, Any]:
+        return {"connection": services.e3.get_model_connection(connection_id)}
+
+    @e3.patch("/model-services/{connection_id}")
+    def e3_model_connection_update(connection_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"connection": services.e3.update_model_connection(connection_id, payload)}
+
+    @e3.post("/model-services/{connection_id}/copy")
+    def e3_model_connection_copy(connection_id: str) -> dict[str, Any]:
+        return {"connection": services.e3.copy_model_connection(connection_id)}
+
+    @e3.post("/model-services/{connection_id}/test")
+    def e3_model_connection_test(connection_id: str) -> dict[str, Any]:
+        return {"result": services.e3.test_model_connection(connection_id)}
+
+    @e3.post("/model-services/{connection_id}/set-default")
+    def e3_model_connection_default(connection_id: str) -> dict[str, Any]:
+        return {"connection": services.e3.set_default_connection(connection_id)}
+
+    @e3.post("/model-services/{connection_id}/enabled")
+    def e3_model_connection_enabled(connection_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"connection": services.e3.set_connection_enabled(
+            connection_id, bool(payload.get("enabled", True)))}
+
+    @e3.get("/model-services/{connection_id}/references")
+    def e3_model_connection_references(connection_id: str) -> dict[str, Any]:
+        return services.e3.connection_references(connection_id)
+
+    @e3.delete("/model-services/{connection_id}")
+    def e3_model_connection_delete(connection_id: str) -> dict[str, Any]:
+        return services.e3.delete_model_connection(connection_id)
+
+    # ---- planning-model diagnosis (S13 §4) + effective-source preview ------
+    @e3.get("/planning-model/status")
+    def e3_planning_model_status() -> dict[str, Any]:
+        return services.e3.planning_model_status()
+
+    @e3.get("/execution-profiles/{profile_id}/effective-source")
+    def e3_execution_profile_effective(profile_id: str) -> dict[str, Any]:
+        return services.e3.effective_model_source(profile_id)
 
     @e3.get("/execution-profiles")
     def e3_profiles_execution() -> dict[str, Any]:

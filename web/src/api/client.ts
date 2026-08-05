@@ -161,6 +161,8 @@ export interface ReviewFinding {
   requires_action: boolean;
   decision: string | null;
   note: string;
+  task_id?: string | null;
+  fix_task_status?: string;
 }
 
 export interface Review {
@@ -215,15 +217,87 @@ export interface ExecutionProfile {
   host_type: string;
   provider_type: string;
   provider_profile: string;
+  provider_connection_id?: string;
   model: string;
   provider_control_mode: string;
   max_model_requests: number;
   allow_paid_overage: boolean;
 }
 
+// ---- Model-service connections (multi-instance, S13 §2) -------------------
+
+export interface ModelConnection {
+  connection_id: string;
+  name: string;
+  provider_type: string;
+  profile_id: string;
+  base_url: string;
+  model: string;
+  secret_ref: string;
+  request_timeout: number;
+  status: "CONFIGURED" | "MISSING_KEY" | "UNCONFIGURED";
+  enabled: boolean;
+  is_default: boolean;
+  purpose: "planning" | "review" | "coding" | "any";
+  last_test_result: ProviderTestResult | Record<string, never>;
+  updated_at?: string;
+}
+
+export interface PlanningModelStatus {
+  available: boolean;
+  connection: ModelConnection | null;
+  reason: string;
+  failed_connections: Array<{ connection_id: string; name: string; status: string }>;
+  recommended_actions: string[];
+}
+
+export interface EffectiveSource {
+  profile_id: string;
+  name: string;
+  host_type: string;
+  provider_control_mode: string;
+  mode_label: string;
+  model_source: string;
+  connection_name: string;
+  connection_id: string;
+  provider_type: string;
+  provider_profile: string;
+  model: string;
+  base_url: string;
+  secret_masked: string;
+  max_model_requests: number;
+  allow_paid_overage: boolean;
+  applies_fields: string[];
+}
+
+export interface FixTaskDraft {
+  audit_id: string;
+  project_id: string;
+  finding_ids: string[];
+  findings: Array<{
+    finding_id: string;
+    rule_id: string;
+    title: string;
+    severity: string;
+    file_path: string | null;
+    recommendation: string;
+    task_id?: string | null;
+  }>;
+  goal: string;
+  files_allowed: string[];
+  acceptance_criteria: string[];
+  test_command: string;
+  priority: string;
+  execution_profile_id: string;
+  execution_profile_name: string;
+  max_rounds: number;
+  budget: { max_model_requests: number; allow_paid_overage: boolean };
+  already_linked: Array<{ finding_id: string; task_id?: string | null }>;
+}
+
 export interface ProviderTestResult {
   success: boolean;
-  provider: string;
+  provider?: string;
   requested_model: string;
   reported_model: string;
   base_url_host: string;
@@ -278,12 +352,19 @@ export interface TaskEvent {
 
 export interface TaskTestResult {
   command: string;
+  resolved_command?: string;
+  python_path?: string;
+  env_source?: string;
   exit_code: number | null;
   passed: number;
   failed: number;
   skipped: number;
   stdout: string;
   stderr: string;
+  working_directory?: string;
+  tree_ref?: string;
+  timed_out?: boolean;
+  kind?: string;
 }
 
 export interface TaskReviewCheck {
@@ -319,6 +400,7 @@ export interface TaskRun {
   host_type: string;
   provider_type: string;
   provider_profile: string;
+  provider_control_mode?: string;
   requested_model: string;
   reported_model: string;
   model_request_count: number;
@@ -566,10 +648,45 @@ export const api = {
     host_type: string;
     provider_type?: string;
     provider_profile?: string;
+    provider_connection_id?: string;
     model?: string;
     max_model_requests?: number;
     allow_paid_overage?: boolean;
   }) => request<{ profile: ExecutionProfile }>("/e3/execution-profiles", { method: "POST", body: JSON.stringify(payload) }),
+  e3EffectiveSource: (profileId: string) =>
+    request<EffectiveSource>(`/e3/execution-profiles/${encodeURIComponent(profileId)}/effective-source`),
+
+  // ---- model-service connections (S13 §2) ---------------------------------
+  e3ModelServices: () => request<{ connections: ModelConnection[] }>("/e3/model-services"),
+  e3CreateModelService: (payload: Record<string, unknown>) =>
+    request<{ connection: ModelConnection }>("/e3/model-services", { method: "POST", body: JSON.stringify(payload) }),
+  e3GetModelService: (connectionId: string) =>
+    request<{ connection: ModelConnection }>(`/e3/model-services/${encodeURIComponent(connectionId)}`),
+  e3UpdateModelService: (connectionId: string, payload: Record<string, unknown>) =>
+    request<{ connection: ModelConnection }>(`/e3/model-services/${encodeURIComponent(connectionId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  e3CopyModelService: (connectionId: string) =>
+    request<{ connection: ModelConnection }>(`/e3/model-services/${encodeURIComponent(connectionId)}/copy`, { method: "POST", body: "{}" }),
+  e3TestModelService: (connectionId: string) =>
+    request<{ result: ProviderTestResult }>(`/e3/model-services/${encodeURIComponent(connectionId)}/test`, { method: "POST", body: "{}" }),
+  e3SetDefaultModelService: (connectionId: string) =>
+    request<{ connection: ModelConnection }>(`/e3/model-services/${encodeURIComponent(connectionId)}/set-default`, { method: "POST", body: "{}" }),
+  e3SetModelServiceEnabled: (connectionId: string, enabled: boolean) =>
+    request<{ connection: ModelConnection }>(`/e3/model-services/${encodeURIComponent(connectionId)}/enabled`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  e3ModelServiceReferences: (connectionId: string) =>
+    request<{ connection: ModelConnection; execution_profiles: ExecutionProfile[] }>(
+      `/e3/model-services/${encodeURIComponent(connectionId)}/references`,
+    ),
+  e3DeleteModelService: (connectionId: string) =>
+    request<{ connection_id: string; removed: boolean }>(`/e3/model-services/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+
+  // ---- planning-model diagnosis (S13 §4) ----------------------------------
+  e3PlanningModelStatus: () => request<PlanningModelStatus>("/e3/planning-model/status"),
 
   e3ListTasks: (projectId = "") =>
     request<{ tasks: CodeTask[] }>(`/e3/tasks${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
@@ -634,12 +751,30 @@ export const api = {
         body: JSON.stringify({ finding_id: findingId, decision, note }),
       },
     ),
+  applyReviewBatch: (
+    auditId: string,
+    decision: string,
+    opts: { finding_ids?: string[]; filter?: Record<string, string>; note?: string },
+  ) =>
+    request<{ applied: Array<Record<string, unknown>>; review: Review }>(
+      `/audits/${encodeURIComponent(auditId)}/review/batch`,
+      { method: "POST", body: JSON.stringify({ decision, ...opts }) },
+    ),
   reviewGuidance: (auditId: string) =>
     request<{ guidance: ReviewGuidance }>(`/audits/${encodeURIComponent(auditId)}/review-guidance`),
-  createFixTask: (auditId: string, findingIds: string[]) =>
-    request<{ task: CodeTask; actionable: string[] }>(
+  fixTaskDraft: (auditId: string, findingIds: string[], executionProfileId = "") =>
+    request<FixTaskDraft>(
+      `/audits/${encodeURIComponent(auditId)}/fix-task-draft`,
+      { method: "POST", body: JSON.stringify({ finding_ids: findingIds, execution_profile_id: executionProfileId }) },
+    ),
+  createFixTask: (
+    auditId: string,
+    findingIds: string[],
+    opts: { execution_profile_id?: string; priority?: string; max_rounds?: number; test_command?: string } = {},
+  ) =>
+    request<{ task: CodeTask; actionable: string[]; linked?: Record<string, unknown>; conflicted?: Record<string, unknown> }>(
       `/audits/${encodeURIComponent(auditId)}/fix-task`,
-      { method: "POST", body: JSON.stringify({ finding_ids: findingIds }) },
+      { method: "POST", body: JSON.stringify({ finding_ids: findingIds, ...opts }) },
     ),
 
   // ---- S13 Usability Repair: config center + demo experience + creation -----
@@ -656,12 +791,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ prompt, execution_profile_id: executionProfileId }),
     }),
-  projectCreate: (prompt: string, architecture: Record<string, unknown>, targetPath: string) =>
+  projectCreate: (
+    prompt: string,
+    architecture: Record<string, unknown>,
+    targetPath: string,
+    opts: { execution_profile_id?: string; test_command?: string; python_runtime?: string } = {},
+  ) =>
     request<{ project: Project & { generated_files?: string[] }; task: CodeTask }>(
       "/projects/create",
       {
         method: "POST",
-        body: JSON.stringify({ prompt, architecture, target_path: targetPath }),
+        body: JSON.stringify({ prompt, architecture, target_path: targetPath, ...opts }),
       },
     ),
   projectWorkspace: () => request<{ workspace: string }>("/projects/workspace"),

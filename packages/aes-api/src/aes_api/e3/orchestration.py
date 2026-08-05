@@ -7,6 +7,7 @@ No brand-specific branch exists in this module.
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,7 @@ from aes_api.e3.providers import env_secret_resolver
 from aes_api.e3.reviewer import ReviewerService
 from aes_api.e3.registries import AgentHostRegistry, ModelProviderRegistry, ProviderProfileRegistry
 from aes_api.e3.repository import E3Repository
+from aes_api.e3.runtime import resolve_project_python
 
 DEFAULT_ALLOWED_FILES = ["src/aes_demo/client.py", "tests/test_client.py"]
 DEFAULT_FORBIDDEN_FILES = [
@@ -51,11 +53,12 @@ def _new_id(prefix: str) -> str:
 
 
 class TaskError(Exception):
-    def __init__(self, code: str, message: str, status: int = 400) -> None:
+    def __init__(self, code: str, message: str, status: int = 400, hint: str = "") -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
+        self.hint = hint
 
 
 def file_hashes(root: Path) -> dict[str, str]:
@@ -120,7 +123,22 @@ class _EventSink:
         self.model_request_count = 0
         self.lock = threading.Lock()
 
-    def emit(self, event: HostExecutionEvent) -> None:
+    @staticmethod
+    def _aes_source(category: str) -> str:
+        """Understandable origin for AES-controlled events (S13 §5).
+
+        "host" was previously stamped on every event, which made a Coding Agent
+        tool call, an AES test run and the independent Reviewer indistinguishable
+        in the event stream. These labels separate the three actors:
+        Coding Agent / AES 测试执行器 / 独立审查器.
+        """
+        if category == CATEGORY_TEST:
+            return "aes-test-executor"
+        if category == CATEGORY_REVIEW:
+            return "aes-reviewer"
+        return "aes"
+
+    def emit(self, event: HostExecutionEvent, source: str = "") -> None:
         with self.lock:
             self.seq += 1
             if event.category == CATEGORY_MODEL and event.event_type == "model_request":
@@ -135,13 +153,20 @@ class _EventSink:
                     "phase": event.phase,
                     "status": event.status,
                     "message": event.message,
-                    "source": "host",
+                    # Direct sink emits are host (Coding Agent) output; AES
+                    # events pass an explicit source via emit_aes.
+                    "source": source or event.source or "coding-agent",
                     "metadata": event.metadata,
                 }
             )
 
-    def emit_aes(self, event_type: str, category: str, message: str, status: str = "") -> None:
-        self.emit(HostExecutionEvent(event_type, category, status=status, message=message))
+    def emit_aes(
+        self, event_type: str, category: str, message: str, status: str = "", source: str = ""
+    ) -> None:
+        self.emit(
+            HostExecutionEvent(event_type, category, status=status, message=message),
+            source=source or self._aes_source(category),
+        )
 
 
 class OrchestrationService:
@@ -154,6 +179,7 @@ class OrchestrationService:
         data_root: Path,
         project_resolver: Any,
         redactor: Any,
+        settings_lookup: Any = None,
     ) -> None:
         self.repo = repo
         self.hosts = host_registry
@@ -162,6 +188,10 @@ class OrchestrationService:
         self.data_root = data_root
         self.project_resolver = project_resolver
         self.redactor = redactor
+        # Callable(key) -> value for product settings (e.g. the configured
+        # "python.runtime" interpreter path). Optional; packaged resolution
+        # falls back to the project .venv / PATH probe when absent.
+        self.settings_lookup = settings_lookup
         self.policy_engine = PolicyEngine()
         self.reviewer = ReviewerService()
         self.session_keys: dict[str, str] = {}
@@ -262,6 +292,284 @@ class OrchestrationService:
         result = adapter.test_connection(request)
         return result.__dict__
 
+    # ----------------------------------------------------- model connections
+
+    @staticmethod
+    def _mask_ref(secret_ref: str) -> str:
+        if not secret_ref:
+            return ""
+        if secret_ref.startswith("env:"):
+            return f"环境变量 {secret_ref[4:]}"
+        if secret_ref.startswith("session:"):
+            return "本会话密钥（已保存，界面不显示明文）"
+        return "已配置（不显示明文）"
+
+    def list_model_connections(self) -> list[dict[str, Any]]:
+        return self.repo.list_provider_connections()
+
+    def _connection_or_404(self, connection_id: str) -> dict[str, Any]:
+        connection = self.repo.get_provider_connection(connection_id)
+        if connection is None:
+            raise TaskError("CONNECTION_NOT_FOUND", "模型服务连接不存在", status=404)
+        return connection
+
+    def _connection_status(
+        self, provider_type: str, base_url: str, model: str, secret_ref: str
+    ) -> str:
+        if not base_url or not model:
+            return "UNCONFIGURED"
+        if provider_type != "deterministic" and not secret_ref:
+            return "MISSING_KEY"
+        return "CONFIGURED"
+
+    def create_model_connection(self, payload: dict[str, Any]) -> dict[str, Any]:
+        name = str(payload.get("name", "")).strip()
+        provider_type = str(payload.get("provider_type", "openai-compatible")).strip()
+        if not name:
+            raise TaskError("CONNECTION_INCOMPLETE", "请输入连接名称")
+        if not self.providers.has(provider_type):
+            raise TaskError("CONNECTION_UNKNOWN_PROVIDER", f"未知 Provider: {provider_type}")
+        base_url = str(payload.get("base_url", "")).strip()
+        model = str(payload.get("model", "")).strip()
+        api_key = str(payload.get("api_key", "")).strip()
+        use_env = bool(payload.get("use_env_key"))
+        env_var = str(payload.get("env_var", "")).strip() or "ANTHROPIC_AUTH_TOKEN"
+        cid = _new_id("CONN")
+        secret_ref = str(payload.get("secret_ref", "")).strip()
+        if api_key:
+            secret_ref = f"session:{cid}"
+            self.session_keys[secret_ref] = api_key
+        elif use_env and not secret_ref:
+            secret_ref = f"env:{env_var}"
+        connection = {
+            "connection_id": cid,
+            "name": name,
+            "provider_type": provider_type,
+            "profile_id": str(payload.get("profile_id", "")).strip(),
+            "base_url": base_url,
+            "model": model,
+            "secret_ref": secret_ref,
+            "request_timeout": int(payload.get("request_timeout", 30)),
+            "status": self._connection_status(provider_type, base_url, model, secret_ref),
+            "enabled": bool(payload.get("enabled", True)),
+            "is_default": bool(payload.get("is_default", False)),
+            "purpose": str(payload.get("purpose", "any")).strip() or "any",
+            "last_test_result": {},
+        }
+        if connection["is_default"]:
+            self._clear_default_connection(connection["connection_id"])
+        self.repo.save_provider_connection(connection)
+        return self.get_model_connection(cid)
+
+    def get_model_connection(self, connection_id: str) -> dict[str, Any]:
+        return self._connection_or_404(connection_id)
+
+    def update_model_connection(self, connection_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        for key in ("name", "provider_type", "profile_id", "base_url", "model",
+                    "request_timeout", "purpose", "enabled", "is_default"):
+            if key in payload:
+                connection[key] = payload[key]
+        # Secret re-fill: only when the caller supplies a new key (masked in
+        # the UI; the stored value is always a reference, never plaintext).
+        api_key = str(payload.get("api_key", "")).strip()
+        if api_key:
+            connection["secret_ref"] = f"session:{connection_id}"
+            self.session_keys[connection["secret_ref"]] = api_key
+        elif payload.get("clear_secret"):
+            connection["secret_ref"] = ""
+        elif "secret_ref" in payload:
+            connection["secret_ref"] = str(payload.get("secret_ref", "")).strip()
+        connection["status"] = self._connection_status(
+            connection["provider_type"], connection["base_url"], connection["model"], connection["secret_ref"]
+        )
+        if payload.get("is_default"):
+            self._clear_default_connection(connection_id)
+        self.repo.save_provider_connection(connection)
+        return self.get_model_connection(connection_id)
+
+    def copy_model_connection(self, connection_id: str) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        clone = {k: v for k, v in connection.items() if k != "connection_id"}
+        clone["name"] = f"{connection['name']}（副本）"
+        clone["is_default"] = False
+        clone["last_test_result"] = {}
+        new_id = _new_id("CONN")
+        clone["connection_id"] = new_id
+        # Session refs stay valid in memory; a fresh session ref for the clone
+        # would lose the key, so keep pointing at the same reference.
+        self.repo.save_provider_connection(clone)
+        return self.get_model_connection(new_id)
+
+    def delete_model_connection(self, connection_id: str) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        references = self.repo.list_execution_profiles(provider_connection_id=connection_id)
+        if references:
+            names = "、".join(p["name"] for p in references[:5])
+            raise TaskError(
+                "CONNECTION_REFERENCED",
+                f"该模型服务连接被 {len(references)} 个执行方案引用（{names}），无法删除",
+                hint="请先在这些执行方案中改用其他连接或 Host 自行管理模型，再删除此连接。",
+                status=409,
+            )
+        self.repo.delete_provider_connection(connection_id)
+        return {"connection_id": connection_id, "removed": True}
+
+    def _clear_default_connection(self, keep_connection_id: str) -> None:
+        for row in self.repo.list_provider_connections():
+            if row["connection_id"] != keep_connection_id and row.get("is_default"):
+                self.repo.save_provider_connection({**row, "is_default": False})
+
+    def set_default_connection(self, connection_id: str) -> dict[str, Any]:
+        self._connection_or_404(connection_id)
+        self._clear_default_connection(connection_id)
+        connection = self._connection_or_404(connection_id)
+        connection["is_default"] = True
+        self.repo.save_provider_connection(connection)
+        return self.get_model_connection(connection_id)
+
+    def set_connection_enabled(self, connection_id: str, enabled: bool) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        connection["enabled"] = bool(enabled)
+        self.repo.save_provider_connection(connection)
+        return self.get_model_connection(connection_id)
+
+    def test_model_connection(self, connection_id: str) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        if not connection.get("base_url") or not connection.get("model"):
+            raise TaskError("CONNECTION_INCOMPLETE", "请先填写服务地址与模型名称")
+        adapter = self.providers.get(connection["provider_type"])
+        request = ConnectionTestRequest(
+            base_url=connection["base_url"],
+            model=connection["model"],
+            secret_ref=connection.get("secret_ref", ""),
+            api_key=self._resolve_secret(connection.get("secret_ref", "")),
+            request_timeout=connection.get("request_timeout", 30),
+        )
+        result = adapter.test_connection(request)
+        connection["last_test_result"] = result.__dict__
+        self.repo.save_provider_connection(connection)
+        return result.__dict__
+
+    def connection_references(self, connection_id: str) -> dict[str, Any]:
+        connection = self._connection_or_404(connection_id)
+        return {
+            "connection": connection,
+            "execution_profiles": self.repo.list_execution_profiles(provider_connection_id=connection_id),
+        }
+
+    def planning_model_status(self) -> dict[str, Any]:
+        """AES 规划模型可用性诊断 (S13 §4). The Planning model generates the
+        architecture proposal; this reports whether one is usable BEFORE the
+        user asks for a natural-language project, so AES never silently
+        degrades to the template.
+        """
+        connections = self.repo.list_provider_connections()
+        candidates = [
+            c for c in connections
+            if c.get("enabled") and c.get("purpose") in ("planning", "any")
+        ]
+        # A deterministic connection is offline/replay-only (not a real LLM) and
+        # cannot produce an architecture, so it never counts as a usable
+        # planning model.
+        usable = next(
+            (c for c in candidates
+             if c.get("status") == "CONFIGURED" and c.get("provider_type") != "deterministic"),
+            None,
+        )
+        failed = [
+            {"connection_id": c["connection_id"], "name": c["name"], "status": c["status"]}
+            for c in candidates if c.get("status") != "CONFIGURED"
+        ]
+        legacy_usable = any(
+            c.get("status") == "CONFIGURED" for c in self.repo.list_provider_configs()
+        )
+        if usable is not None or legacy_usable:
+            return {
+                "available": True,
+                "connection": usable,
+                "reason": "已配置可用的模型服务，将用于生成架构方案。",
+                "failed_connections": failed,
+                "recommended_actions": [],
+            }
+        return {
+            "available": False,
+            "connection": None,
+            "reason": (
+                "当前未配置可用的 AES 规划模型。\n"
+                "这不代表 Coding Agent 无法使用模型。\n"
+                "你可以：\n"
+                "1. 前往模型服务配置并测试；\n"
+                "2. 明确选择使用内置模板；\n"
+                "3. 取消生成。"
+            ),
+            "failed_connections": failed,
+            "recommended_actions": [
+                "前往「模型服务」页面新建一个 OpenAI 兼容连接并测试",
+                "或在创建项目时明确选择使用内置模板",
+            ],
+        }
+
+    def effective_model_source(self, profile_id: str) -> dict[str, Any]:
+        """最终生效配置预览 (S13 §3): what actually takes effect when a task
+        runs under this execution profile, derived from the control mode.
+        """
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        mode = profile.get("provider_control_mode", "HOST_MANAGED")
+        mode_labels = {
+            "AES_MANAGED": "AES 指定模型服务",
+            "HOST_MANAGED": "Host 自行管理模型（模型由 Coding Agent 执行器管理）",
+            "HOST_FIXED": "Host 固定模型（AES 无法修改）",
+            "UNSUPPORTED": "不受支持",
+        }
+        preview = {
+            "profile_id": profile_id,
+            "name": profile["name"],
+            "host_type": profile["host_type"],
+            "host_capabilities": self.hosts.get(profile["host_type"]).capabilities().to_dict(),
+            "provider_control_mode": mode,
+            "mode_label": mode_labels.get(mode, mode),
+            "model_source": (
+                "Coding Agent 执行器管理" if mode == "HOST_MANAGED"
+                else ("AES 指定模型服务" if mode == "AES_MANAGED" else "Host 固定模型（AES 无法修改）")
+            ),
+            "connection_name": "",
+            "connection_id": profile.get("provider_connection_id", ""),
+            "provider_type": profile.get("provider_type", ""),
+            "provider_profile": profile.get("provider_profile", ""),
+            "model": profile.get("model", ""),
+            "base_url": "",
+            "secret_masked": "",
+            "max_model_requests": profile.get("max_model_requests", 20),
+            "allow_paid_overage": profile.get("allow_paid_overage", False),
+            # Fields that are meaningless for the mode are flagged so the UI can
+            # hide/disable them (never let users believe they always apply).
+            "applies_fields": ["provider_type", "provider_profile", "provider_connection_id", "model"]
+            if mode == "AES_MANAGED"
+            else (["model"] if mode == "HOST_FIXED" else []),
+        }
+        if mode != "HOST_MANAGED":
+            conn = None
+            conn_id = profile.get("provider_connection_id", "")
+            if conn_id:
+                conn = self.repo.get_provider_connection(conn_id)
+            if conn is not None:
+                preview["connection_name"] = conn["name"]
+                preview["provider_type"] = preview["provider_type"] or conn["provider_type"]
+                preview["provider_profile"] = preview["provider_profile"] or conn.get("profile_id", "")
+                preview["model"] = preview["model"] or conn.get("model", "")
+                preview["base_url"] = conn.get("base_url", "")
+                preview["secret_masked"] = self._mask_ref(conn.get("secret_ref", ""))
+            elif profile.get("provider_type"):
+                config = self.repo.get_provider_config(profile["provider_type"])
+                if config:
+                    preview["model"] = preview["model"] or config.get("model", "")
+                    preview["base_url"] = config.get("base_url", "")
+                    preview["secret_masked"] = self._mask_ref(config.get("secret_ref", ""))
+        return preview
+
     # --------------------------------------------------- execution profiles
 
     def create_execution_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -273,6 +581,18 @@ class OrchestrationService:
             raise TaskError("PROFILE_UNKNOWN_HOST", f"未知 Host: {host_type}")
         provider_type = str(payload.get("provider_type", "")).strip()
         provider_profile = str(payload.get("provider_profile", "")).strip()
+        provider_connection_id = str(payload.get("provider_connection_id", "")).strip()
+        model = str(payload.get("model", "")).strip()
+        # Pinning a model-service connection is the AES_MANAGED way to specify
+        # the exact model service (address + model + secret reference). It
+        # resolves/overrides the loose provider_type/profile fields.
+        if provider_connection_id:
+            connection = self.repo.get_provider_connection(provider_connection_id)
+            if connection is None:
+                raise TaskError("PROFILE_UNKNOWN_CONNECTION", f"未知模型服务连接: {provider_connection_id}")
+            provider_type = provider_type or connection["provider_type"]
+            provider_profile = provider_profile or connection.get("profile_id", "")
+            model = model or connection.get("model", "")
         if provider_type and not self.providers.has(provider_type):
             raise TaskError("PROFILE_UNKNOWN_PROVIDER", f"未知 Provider: {provider_type}")
         if provider_profile and not self.profiles.has(provider_profile):
@@ -292,7 +612,8 @@ class OrchestrationService:
             "host_type": host_type,
             "provider_type": provider_type,
             "provider_profile": provider_profile,
-            "model": str(payload.get("model", "")).strip(),
+            "provider_connection_id": provider_connection_id,
+            "model": model,
             "provider_control_mode": mode.value,
             "max_model_requests": int(payload.get("max_model_requests", 20)),
             "allow_paid_overage": bool(payload.get("allow_paid_overage", False)),
@@ -657,15 +978,17 @@ class OrchestrationService:
         )
 
         provider_base_url, provider_api_key, provider_model = self._resolve_provider_details(profile)
+        requested_model = (profile or {}).get("model", "") or provider_model
         request = HostExecutionRequest(
             task_goal=goal,
             working_directory=str(working_dir),
             files_allowed=plan["files_allowed"],
             files_forbidden=plan["files_forbidden"],
             test_command=plan["test_command"],
-            model=(profile or {}).get("model", ""),
+            model=requested_model,
             provider_type=(profile or {}).get("provider_type", ""),
             provider_profile=(profile or {}).get("provider_profile", ""),
+            provider_control_mode=(profile or {}).get("provider_control_mode", "HOST_MANAGED"),
             max_model_requests=policy.model_request_budget,
             allow_paid_overage=policy.allow_paid_overage,
             provider_base_url=provider_base_url,
@@ -806,10 +1129,35 @@ class OrchestrationService:
         return {"status": "REVIEW_FAILED", "evidence": review.get("criteria", [])}
 
     def _resolve_provider_details(self, profile: dict[str, Any] | None) -> tuple[str, str, str]:
+        """Resolve the effective provider details for a run, honoring the
+        Provider control mode (S13 §3):
+
+        - HOST_MANAGED: the Host manages its own provider/model — AES injects
+          nothing.
+        - HOST_FIXED: the Host has a fixed model — AES cannot modify it, so
+          nothing is injected.
+        - AES_MANAGED: AES specifies the model service. A pinned connection
+          wins; the legacy single config per provider_type is the fallback.
+        """
         provider_base_url = ""
         provider_api_key = ""
         provider_model = ""
-        if profile and profile.get("provider_type"):
+        if not profile:
+            return provider_base_url, provider_api_key, provider_model
+        mode = profile.get("provider_control_mode", "HOST_MANAGED")
+        if mode in ("HOST_MANAGED", "HOST_FIXED"):
+            return "", "", ""
+        connection = None
+        conn_id = profile.get("provider_connection_id", "")
+        if conn_id:
+            connection = self.repo.get_provider_connection(conn_id)
+            if connection is not None and not connection.get("enabled", True):
+                connection = None
+        if connection is not None:
+            provider_base_url = connection.get("base_url", "")
+            provider_model = connection.get("model", "")
+            provider_api_key = self._resolve_secret(connection.get("secret_ref", ""))
+        elif profile.get("provider_type"):
             config = self.repo.get_provider_config(profile["provider_type"])
             if config:
                 provider_base_url = config.get("base_url", "")
@@ -848,13 +1196,59 @@ class OrchestrationService:
         import shlex
 
         argv = shlex.split(test_command or "pytest tests -q")
-        # Run pytest / python module commands with the bundled interpreter so
-        # the exit code reflects the actual project environment, not PATH python.
-        if argv and argv[0] == "pytest":
-            argv = [sys.executable, "-m", "pytest", *argv[1:]]
-        elif argv and argv[0] in ("python", "python3"):
-            # e.g. "python -m compileall -q src tests"
-            argv = [sys.executable, *argv[1:]]
+        original_command = test_command or "pytest tests -q"
+        resolved_command = original_command
+        python_path = ""
+        env_source = ""
+        needs_python = bool(argv) and (argv[0] == "pytest" or argv[0] in ("python", "python3"))
+        if needs_python:
+            # Packaged runtime resolution (S13 §5): the frozen build's
+            # sys.executable is the product exe, NOT a CPython interpreter —
+            # rewriting `python -m pytest ...` into `[sys.executable, -m ...]`
+            # made the launcher parse `-m` and exit 2. Resolve a REAL project
+            # Python (project-specified -> .venv -> configured runtime ->
+            # py/python PATH probe -> actionable error) and persist where it
+            # came from.
+            try:
+                runtime = resolve_project_python(
+                    fixture_dir,
+                    project_specified=self._project_python_spec(fixture_dir),
+                    configured_python=self._configured_python(),
+                    include_current=True,
+                )
+            except RuntimeError as exc:
+                sink.emit_aes(
+                    "test_runtime_error", CATEGORY_TEST,
+                    f"未找到项目 Python 解释器：{exc}", status="error",
+                )
+                return {
+                    "run_id": sink.run_id,
+                    "command": original_command,
+                    "resolved_command": resolved_command,
+                    "python_path": python_path,
+                    "env_source": "error",
+                    "exit_code": 127,
+                    "passed": 0, "failed": 0, "skipped": 0,
+                    "stdout": "", "stderr": str(exc),
+                    "working_directory": str(fixture_dir),
+                    "tree_ref": tree_ref,
+                    "timed_out": False,
+                    "snapshot": file_hashes(fixture_dir),
+                    "kind": kind,
+                    "started_at": started,
+                    "completed_at": datetime.now().astimezone().replace(tzinfo=None),
+                }
+            python_path = runtime.executable
+            env_source = runtime.source
+            if argv[0] == "pytest":
+                argv = runtime.module_argv("pytest", argv[1:])
+            else:
+                argv = runtime.run_argv(argv[1], argv[2:]) if argv[1:] else runtime.exec_argv(argv[0])
+            resolved_command = " ".join(argv)
+            sink.emit_aes(
+                "test_runtime_resolved", CATEGORY_TEST,
+                f"已解析项目 Python 解释器（来源：{env_source}）：{python_path}", status="info",
+            )
         timed_out = False
         exit_code: int | None = None
         stdout = ""
@@ -889,7 +1283,10 @@ class OrchestrationService:
         sink.emit_aes("tests_completed", CATEGORY_TEST, message, status=status)
         return {
             "run_id": sink.run_id,
-            "command": test_command or "pytest tests -q",
+            "command": original_command,
+            "resolved_command": resolved_command,
+            "python_path": python_path,
+            "env_source": env_source,
             "exit_code": exit_code,
             "passed": _parse_pytest(output, "passed") if not timed_out else 0,
             "failed": _parse_pytest(output, "failed") if not timed_out else 0,
@@ -904,6 +1301,24 @@ class OrchestrationService:
             "started_at": started,
             "completed_at": datetime.now().astimezone().replace(tzinfo=None),
         }
+
+    def _project_python_spec(self, project_dir: Path) -> str:
+        """A project-specified interpreter recorded in .aes/project.json
+        (runtime.python). The UI/report keeps this provenance visible."""
+        try:
+            data = json.loads((Path(project_dir) / ".aes" / "project.json").read_text(encoding="utf-8"))
+            return str((data.get("runtime") or {}).get("python", "")).strip()
+        except Exception:  # noqa: BLE001 - control file absent/unreadable
+            return ""
+
+    def _configured_python(self) -> str:
+        """The product-level '配置的 Python Runtime' (settings key python.runtime)."""
+        if self.settings_lookup is None:
+            return ""
+        try:
+            return str(self.settings_lookup("python.runtime") or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
 
     @staticmethod
     def _evidence_commands(acceptance: list[Any]) -> list[str]:

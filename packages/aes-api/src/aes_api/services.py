@@ -144,8 +144,15 @@ class ProductServices:
                 data_root=self.dirs.data,
                 project_resolver=resolve_project,
                 redactor=self.redactor,
+                settings_lookup=self._settings_value,
             )
         return self._e3
+
+    def _settings_value(self, key: str) -> str:
+        for row in self.product_repository.list_product_settings():
+            if row.get("key") == key:
+                return str(row.get("value") or "")
+        return ""
 
     def _open(self):
         if self._storage_handle is None:

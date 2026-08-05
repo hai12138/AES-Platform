@@ -107,6 +107,9 @@ class HostExecutionEvent:
     status: str = ""
     message: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Event origin label: "coding-agent" | "aes-test-executor" |
+    # "aes-reviewer" | "aes". Empty falls back to the sink's default.
+    source: str = ""
 
 
 class ExecutionEventSink(Protocol):

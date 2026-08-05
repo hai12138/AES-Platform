@@ -10,6 +10,14 @@ import {
   Loading,
   ToastStack,
 } from "../components/ui";
+import {
+  controlModeMeta,
+  envSourceLabel,
+  eventSourceMeta,
+  reviewResultMeta,
+  runStatusMeta,
+  taskStatusMeta,
+} from "../lib/status";
 
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "APPROVED", "REJECTED"]);
 
@@ -19,6 +27,8 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
   const running = run.status === "RUNNING";
   const terminal = TERMINAL.has(run.status);
   const violation = run.policy_violation && Object.keys(run.policy_violation).length > 0;
+  const runStatus = runStatusMeta(run.status);
+  const controlMode = controlModeMeta(run.provider_control_mode);
 
   async function cancel() {
     setBusy("cancel");
@@ -35,10 +45,8 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
       <dl className="kv">
         <dt>状态</dt>
         <dd>
-          <Badge
-            label={run.status}
-            tone={run.status === "COMPLETED" || run.status === "APPROVED" ? "ok" : run.status === "FAILED" || run.status === "CANCELLED" || run.status === "REVIEW_FAILED" || run.status === "POLICY_VIOLATION" || run.status === "BUDGET_EXHAUSTED" ? "err" : "info"}
-          />
+          <Badge label={runStatus.label} tone={runStatus.tone} />
+          {runStatus.next && <span className="hint"> {runStatus.next}</span>}
         </dd>
         {run.payload?.repair && (
           <>
@@ -60,9 +68,19 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
             </dd>
           </>
         )}
-        <dt>Host</dt>
+        <dt>执行器</dt>
         <dd>{run.host_type || "—"}</dd>
-        <dt>模型</dt>
+        <dt>模型来源</dt>
+        <dd>
+          {run.provider_control_mode ? (
+            <>
+              {controlMode.label} <span className="hint">{controlMode.desc}</span>
+            </>
+          ) : (
+            "—"
+          )}
+        </dd>
+        <dt>最终生效模型</dt>
         <dd>
           {run.requested_model || "—"} → {run.reported_model || "—"}
         </dd>
@@ -119,27 +137,45 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
         <p className="muted">暂无事件</p>
       ) : (
         <ul className="checks">
-          {run.events.slice(-20).map((event) => (
-            <li key={event.sequence}>
-              <span className="check-name">{event.message}</span>
-              <span className="mono">{event.source}</span>
-            </li>
-          ))}
+          {run.events.slice(-20).map((event) => {
+            const sourceMeta = eventSourceMeta(event.source);
+            return (
+              <li key={event.sequence}>
+                <span className="check-name">{event.message}</span>{" "}
+                <Badge label={sourceMeta.label} tone={sourceMeta.tone} />
+              </li>
+            );
+          })}
         </ul>
       )}
 
       {run.test_results.length > 0 && (
         <>
-          <h3 className="section-title">测试</h3>
+          <h3 className="section-title">测试（AES 独立执行）</h3>
           {run.test_results.map((test, index) => (
             <div key={index} className="finding">
               <p>
-                {test.command} ·{" "}
                 <Badge
                   label={test.exit_code === 0 ? `通过 ${test.passed}` : `失败 exit ${test.exit_code}`}
                   tone={test.exit_code === 0 ? "ok" : "err"}
-                />
+                />{" "}
+                {test.command}
+                {test.kind === "evidence" && <Badge label="证据命令" tone="info" />}
               </p>
+              <dl className="kv">
+                <dt>解析后命令</dt>
+                <dd className="mono">{test.resolved_command || test.command}</dd>
+                <dt>Python 路径</dt>
+                <dd className="mono">{test.python_path || "—"}</dd>
+                <dt>解释器来源</dt>
+                <dd>{envSourceLabel(test.env_source)}</dd>
+                {test.working_directory && (
+                  <>
+                    <dt>工作目录</dt>
+                    <dd className="mono">{test.working_directory}</dd>
+                  </>
+                )}
+              </dl>
               <button className="btn btn-sm btn-ghost" onClick={() => setExpanded(!expanded)}>
                 {expanded ? "收起测试输出" : "查看测试输出"}
               </button>
@@ -160,8 +196,8 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
           <p>
             结论：{" "}
             <Badge
-              label={run.review.status}
-              tone={run.review.status === "PASS" ? "ok" : run.review.status === "POLICY_VIOLATION" ? "err" : "warn"}
+              label={reviewResultMeta(run.review.status).label}
+              tone={reviewResultMeta(run.review.status).tone}
             />
           </p>
           <p className="hint">
@@ -292,15 +328,20 @@ export function TaskDetail() {
   if (!task) return <ErrorBanner message="任务不存在" />;
 
   const plan = task.plan;
+  const taskStatus = taskStatusMeta(task.status);
 
   return (
     <div>
-      <h1 className="page-title">{task.title}</h1>
+      <h1 className="page-title">
+        {task.title}{" "}
+        <Badge label={taskStatus.label} tone={taskStatus.tone} />
+      </h1>
       <p className="page-subtitle">
         <Link className="link" to="/tasks">
           ← 返回任务列表
         </Link>{" "}
         · 项目 <span className="mono">{task.project_id}</span>
+        {taskStatus.next && <> · <span className="hint">{taskStatus.next}</span></>}
       </p>
 
       <Card title="目标">
@@ -349,7 +390,10 @@ export function TaskDetail() {
             <dd>{plan.rollback_strategy}</dd>
             <dt>计划状态</dt>
             <dd>
-              <Badge label={plan.status} tone={plan.status === "APPROVED" ? "ok" : "warn"} />
+              <Badge
+                label={plan.status === "APPROVED" ? "已批准" : plan.status === "DRAFT" ? "草稿" : plan.status}
+                tone={plan.status === "APPROVED" ? "ok" : "warn"}
+              />
             </dd>
           </dl>
           <h3 className="section-title">步骤</h3>

@@ -214,6 +214,8 @@ class ValidatorRepository:
                         "exception": finding.exception,
                         "related_findings": _loads(finding.related_findings, []),
                         "detected_at": finding.detected_at,
+                        "task_id": finding.task_id,
+                        "fix_task_status": finding.fix_task_status,
                         "evidence": [
                             {
                                 "evidence_id": evidence.evidence_id,
@@ -320,6 +322,49 @@ class ValidatorRepository:
             "note": note,
             "reviewed_at": now.isoformat(),
         }
+
+    def get_finding_task_links(self, audit_id: str) -> dict[str, dict[str, Any]]:
+        """Return {finding_id: {task_id, fix_task_status}} for an audit.
+
+        Idempotent approved-findings -> repair-task linkage: the same finding
+        must never spawn multiple tasks.
+        """
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(FindingModel).where(FindingModel.audit_id == audit_id)
+            ).all()
+            return {
+                row.finding_id: {"task_id": row.task_id, "fix_task_status": row.fix_task_status or ""}
+                for row in rows
+            }
+
+    def link_findings_to_task(
+        self, audit_id: str, finding_ids: list[str], task_id: str
+    ) -> dict[str, dict[str, Any]]:
+        """Associate the given findings with a repair task. Findings already
+        linked to ANOTHER task are skipped and returned separately, so the
+        caller can report the conflict instead of silently overwriting it."""
+        linked: dict[str, dict[str, Any]] = {}
+        conflicted: dict[str, dict[str, Any]] = {}
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(FindingModel).where(FindingModel.audit_id == audit_id)
+            ).all()
+            by_id = {row.finding_id: row for row in rows}
+            for finding_id in finding_ids:
+                row = by_id.get(finding_id)
+                if row is None:
+                    continue
+                if row.task_id and row.task_id != task_id:
+                    conflicted[finding_id] = {"task_id": row.task_id, "fix_task_status": row.fix_task_status or ""}
+                    continue
+                if row.task_id == task_id:
+                    linked[finding_id] = {"task_id": task_id, "fix_task_status": row.fix_task_status or ""}
+                    continue
+                row.task_id = task_id
+                row.fix_task_status = "CREATED"
+                linked[finding_id] = {"task_id": task_id, "fix_task_status": "CREATED"}
+        return {"linked": linked, "conflicted": conflicted}
 
     def list_audits(self, project_id: str = "") -> list[dict[str, Any]]:
         with self.handle.session() as session:

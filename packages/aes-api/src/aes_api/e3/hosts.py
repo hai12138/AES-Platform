@@ -216,12 +216,17 @@ class CommandAgentHost:
         arguments_template: list[str] | None = None,
         environment_allowlist: list[str] | None = None,
         capabilities: HostCapabilities | None = None,
+        python_resolver: Any = None,
     ) -> None:
         self.executable = executable or str(
             Path(__file__).resolve().parent / "generic_agent.py"
         )
         self.arguments_template = arguments_template or []
         self.environment_allowlist = environment_allowlist or []
+        # Callable(project_dir) -> ResolvedRuntime; None uses the packaged-safe
+        # resolver (project .venv -> configured -> py/python PATH), which never
+        # treats the frozen product exe as a Python interpreter.
+        self.python_resolver = python_resolver or self._default_python_resolver
         self._capabilities = capabilities or HostCapabilities(
             structured_events=True,
             working_directory=True,
@@ -256,9 +261,28 @@ class CommandAgentHost:
     def capabilities(self) -> HostCapabilities:
         return self._capabilities
 
+    @staticmethod
+    def _default_python_resolver(project_dir: str) -> ResolvedRuntime:
+        from aes_api.e3.runtime import resolve_project_python
+
+        return resolve_project_python(
+            Path(project_dir),
+            include_current=not getattr(sys, "frozen", False),
+        )
+
     def prepare_execution(self, request: HostExecutionRequest) -> PreparedExecution:
         exe = self.executable
-        argv = ([sys.executable, exe] if exe.endswith(".py") else [exe])
+        if exe.endswith(".py"):
+            # The bundled generic agent is a Python script; never run it with
+            # the frozen product exe (packaged mode breaks otherwise). Resolve a
+            # real Python for the project working directory.
+            try:
+                runtime = self.python_resolver(request.working_directory)
+                argv = runtime.exec_argv(exe)
+            except Exception:  # noqa: BLE001 - dev fallback keeps the old path
+                argv = [sys.executable, exe]
+        else:
+            argv = [exe]
         argv += list(self.arguments_template) + [request.task_goal]
         env = {**os.environ, **request.extra_environment}
         for key in list(env):

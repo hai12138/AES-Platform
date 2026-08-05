@@ -136,6 +136,11 @@ class FindingModel(Base):
     exception: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     related_findings: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     detected_at: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Idempotent approved-findings -> repair-task linkage (0019): a finding may
+    # be associated with at most one repair task so "create fix task" never
+    # spawns duplicates.
+    task_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    fix_task_status: Mapped[str] = mapped_column(String(16), nullable=False, default="")
 
 
 class FindingEvidenceModel(Base):

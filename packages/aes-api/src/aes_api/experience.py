@@ -521,6 +521,8 @@ class E2Service:
                     "requires_action": requires_action,
                     "decision": decision["decision"] if decision else None,
                     "note": decision["note"] if decision else "",
+                    "task_id": finding.get("task_id"),
+                    "fix_task_status": finding.get("fix_task_status", ""),
                 }
             )
         requires_action_count = sum(1 for f in findings if f["requires_action"])
@@ -561,6 +563,47 @@ class E2Service:
             note=note,
         )
         return {"decision": saved, "review": self.get_review(audit_id)}
+
+    def apply_review_batch(
+        self,
+        audit_id: str,
+        decision: str,
+        *,
+        finding_ids: list[str] | None = None,
+        filter: dict[str, Any] | None = None,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Bulk approve/reject with an optional filter (S13 §6).
+
+        ``finding_ids`` selects explicitly; otherwise the ``filter`` map picks
+        the actionable subset by severity / category (rule_id) / file. Every
+        application is a plain upsert (idempotent). AES only records decisions
+        here — it never modifies code or starts an Agent.
+        """
+        if decision not in REVIEW_DECISIONS:
+            raise ExperienceError("INVALID_REVIEW_DECISION", "无效的审查决策")
+        review = self.get_review(audit_id)
+        targets = review["findings"]
+        if finding_ids:
+            wanted = set(finding_ids)
+            targets = [f for f in targets if f["finding_id"] in wanted]
+        else:
+            flt = filter or {}
+            if flt.get("severity"):
+                targets = [f for f in targets if f["severity"] == flt["severity"]]
+            if flt.get("category"):
+                targets = [f for f in targets if f["category"] == flt["category"]]
+            if flt.get("file"):
+                targets = [f for f in targets if flt["file"] in (f.get("file_path") or "")]
+        applied: list[dict[str, Any]] = []
+        for finding in targets:
+            if not finding["requires_action"] or finding["decision"] == decision:
+                continue
+            saved = self.product.validator.upsert_review_decision(
+                audit_id=audit_id, finding_id=finding["finding_id"], decision=decision, note=note
+            )
+            applied.append(saved)
+        return {"applied": applied, "review": self.get_review(audit_id)}
 
     # ------------------------------------------------------- review guidance
 
@@ -604,13 +647,7 @@ class E2Service:
             ),
         }
 
-    def create_fix_task(self, audit_id: str, finding_ids: list[str]) -> dict[str, Any]:
-        """Turn approved findings into a repair task (no execution yet).
-
-        The task is created with a goal summarizing the approved findings; the
-        user still has to generate the plan and approve it before any Agent
-        executes. Unapproved / auto-resolved findings are skipped.
-        """
+    def _approved_findings(self, audit_id: str, finding_ids: list[str]) -> list[dict[str, Any]]:
         review = self.get_review(audit_id)
         by_id = {f["finding_id"]: f for f in review["findings"]}
         selected = [by_id[fid] for fid in finding_ids if fid in by_id]
@@ -621,21 +658,129 @@ class E2Service:
                 "没有可纳入修复任务的已批准发现项",
                 hint="请先在审查页批准至少一个需要处理的发现项，然后再创建修复任务。",
             )
+        return actionable
+
+    def build_fix_task_draft(
+        self, audit_id: str, finding_ids: list[str], *, execution_profile_id: str = ""
+    ) -> dict[str, Any]:
+        """Build a REVIEWABLE repair-task draft (S13 §6) without writing anything.
+
+        The user previews and adjusts the draft, then calls create_fix_task to
+        persist it — AES never starts an Agent from a draft.
+        """
+        actionable = self._approved_findings(audit_id, finding_ids)
+        review = self.get_review(audit_id)
         e3 = self.product.e3
         titles = "；".join(f["title"] for f in actionable)
         files = sorted({f["file_path"] for f in actionable if f["file_path"]})
         allowed = files or ["src", "tests"]
+        profile_name = ""
+        if execution_profile_id:
+            profile = e3.repo.get_execution_profile(execution_profile_id)
+            if profile:
+                profile_name = profile["name"]
+        return {
+            "audit_id": audit_id,
+            "project_id": review["project_id"],
+            "finding_ids": [f["finding_id"] for f in actionable],
+            "findings": [
+                {
+                    "finding_id": f["finding_id"],
+                    "rule_id": f["rule_id"],
+                    "title": f["title"],
+                    "severity": f["severity"],
+                    "file_path": f.get("file_path"),
+                    "recommendation": f.get("recommendation", ""),
+                    "task_id": f.get("task_id"),
+                }
+                for f in actionable
+            ],
+            "goal": (
+                f"修复以下已批准的审计发现项：\n{titles}\n\n"
+                f"来源审计：{audit_id}\n"
+                "请在允许的文件范围内修改，补充或更新测试，并确保测试通过。"
+            ),
+            "files_allowed": allowed,
+            "acceptance_criteria": [
+                "测试命令退出码为 0（AES 独立执行）",
+                "所有已批准的审计发现项被修复（含回归测试）",
+            ],
+            "test_command": "pytest tests -q",
+            "priority": "MEDIUM",
+            "execution_profile_id": execution_profile_id,
+            "execution_profile_name": profile_name,
+            "max_rounds": 3,
+            "budget": {"max_model_requests": 20, "allow_paid_overage": False},
+            "already_linked": [f for f in actionable if f.get("task_id")],
+        }
+
+    def create_fix_task(
+        self,
+        audit_id: str,
+        finding_ids: list[str],
+        *,
+        execution_profile_id: str = "",
+        priority: str = "MEDIUM",
+        max_rounds: int = 3,
+        test_command: str = "",
+    ) -> dict[str, Any]:
+        """Turn approved findings into a repair task (no execution yet).
+
+        The task is created with a goal summarizing the approved findings; the
+        user still has to generate the plan and approve it before any Agent
+        executes. Unapproved / auto-resolved findings are skipped. Findings
+        already linked to an existing task are NOT duplicated (idempotent).
+        """
+        review = self.get_review(audit_id)
+        actionable = self._approved_findings(audit_id, finding_ids)
+        e3 = self.product.e3
+        # Idempotency (S13 §6): findings already linked to a repair task are NOT
+        # duplicated. If every selected finding already has a task, return the
+        # existing association instead of creating a new task.
+        new_findings = [f for f in actionable if not f.get("task_id")]
+        already_linked = [f for f in actionable if f.get("task_id")]
+        if not new_findings:
+            if not already_linked:
+                raise ExperienceError("FIX_TASK_NO_FINDINGS", "没有可纳入修复任务的已批准发现项")
+            first = e3.get_task(already_linked[0]["task_id"])
+            return {
+                "task": first,
+                "actionable": [],
+                "linked": {},
+                "conflicted": {},
+                "already_linked": [f["finding_id"] for f in already_linked],
+                "idempotent": True,
+                "priority": str(priority or "MEDIUM"),
+                "execution_profile_id": execution_profile_id,
+            }
+        titles = "；".join(f["title"] for f in new_findings)
+        files = sorted({f["file_path"] for f in new_findings if f["file_path"]})
+        allowed = files or ["src", "tests"]
         task = e3.create_task(
             project_id=review["project_id"],
-            title=f"修复审计 {audit_id} 的 {len(actionable)} 个已批准发现项",
+            title=f"修复审计 {audit_id} 的 {len(new_findings)} 个已批准发现项",
             goal=(
                 f"修复以下已批准的审计发现项：\n{titles}\n\n"
                 f"来源审计：{audit_id}\n"
                 "请在允许的文件范围内修改，补充或更新测试，并确保测试通过。"
             ),
             files_allowed=allowed,
+            test_command=test_command,
+            max_rounds=int(max_rounds or 3),
         )
-        return {"task": task, "actionable": [f["finding_id"] for f in actionable]}
+        # Idempotent linkage: this finding list is tied to the new task.
+        linkage = self.product.validator.link_findings_to_task(
+            audit_id, [f["finding_id"] for f in new_findings], task["task_id"]
+        )
+        return {
+            "task": task,
+            "actionable": [f["finding_id"] for f in new_findings],
+            "linked": linkage["linked"],
+            "conflicted": linkage["conflicted"],
+            "already_linked": [f["finding_id"] for f in already_linked],
+            "priority": str(priority or "MEDIUM"),
+            "execution_profile_id": execution_profile_id,
+        }
 
     # -------------------------------------------------------------- dashboard
 

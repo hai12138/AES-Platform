@@ -41,20 +41,21 @@ class ConfigCenterService:
         groups: list[dict[str, Any]] = [
             {
                 "key": "agent_host",
-                "zh_name": "Agent Host",
-                "description": "谁在执行任务：Agent Host 是接收任务并修改代码的执行器。",
+                "zh_name": "Coding Agent 执行器",
+                "description": "谁在执行任务：Coding Agent 执行器（Agent Host）是接收任务并修改代码的执行器。",
                 "items": self._agent_host_items(),
             },
             {
                 "key": "model_provider",
-                "zh_name": "Model Provider",
-                "description": "哪个模型服务在执行推理：Model Provider 是提供模型能力的服务商。",
+                "zh_name": "模型服务",
+                "description": "模型从哪里调用：模型服务（Model Provider）为 AES 或支持注入的 Host 提供模型能力。"
+                "每个「连接」是一个独立的模型服务实例，可同时配置多个、并存使用。",
                 "items": provider_groups,
             },
             {
                 "key": "execution_profile",
-                "zh_name": "Execution Profile",
-                "description": "把「哪个 Host + 哪个 Provider + 什么预算」组合成一份可复用的执行配置。",
+                "zh_name": "执行方案",
+                "description": "把「哪个执行器 + 哪个模型服务 + 什么预算」组合成一份可复用的执行配置（Execution Profile）。",
                 "items": profile_groups,
             },
             {
@@ -126,11 +127,93 @@ class ConfigCenterService:
         """Build provider / profile / budget items in one pass over the e3 repo."""
         e3 = self.product.e3
         provider_items: list[dict[str, Any]] = []
+
+        # Model-usage roles (S13 §3): AES 规划模型 / AES 审查模型 / Coding Agent 模型.
+        roles = [
+            {
+                "key": "role.planning",
+                "zh_name": "AES 规划模型",
+                "description": "生成需求、架构方案与里程碑。",
+                "purpose": "自然语言创建项目时由 AES 调用。",
+            },
+            {
+                "key": "role.review",
+                "zh_name": "AES 审查模型",
+                "description": "辅助独立 Review。当前 AES 独立审查基于 Diff + 测试证据，不调用模型。",
+                "purpose": "为后续引入模型辅助审查预留的角色位。",
+            },
+            {
+                "key": "role.coding",
+                "zh_name": "Coding Agent 模型",
+                "description": "由 Coding Agent 执行器使用；若执行方案选择「Host 自行管理」，模型由执行器管理。",
+                "purpose": "执行方案中模型来源为 Coding Agent 时生效。",
+            },
+        ]
+        for role in roles:
+            provider_items.append(
+                {
+                    **role,
+                    "group": "model_provider",
+                    "required": False,
+                    "default": "—",
+                    "example": "—",
+                    "risk": "—",
+                    "applies_when": "对应角色被使用时",
+                    "type": "info",
+                    "value": "",
+                    "options": [],
+                    "page_href": "/providers",
+                }
+            )
+
+        # Model-service connections (multi-instance; the primary management
+        # surface). Each connection is one provider instance with its own
+        # address / model / secret reference / purpose / default marker.
+        for connection in e3.list_model_connections():
+            purpose_zh = {
+                "planning": "AES 规划",
+                "review": "AES 审查",
+                "coding": "Coding Agent",
+                "any": "通用",
+            }.get(connection.get("purpose", "any"), connection.get("purpose", "any"))
+            provider_items.append(
+                {
+                    "key": f"connection.{connection['connection_id']}",
+                    "group": "model_provider",
+                    "zh_name": connection.get("name", connection["connection_id"]),
+                    "english_field": connection["connection_id"],
+                    "description": (
+                        f"模型服务连接（{self._provider_zh(connection['provider_type'])}）· "
+                        f"用途：{purpose_zh} · {'默认' if connection.get('is_default') else '非默认'} · "
+                        f"{'已启用' if connection.get('enabled') else '已禁用'}"
+                    ),
+                    "purpose": "为 AES 或支持注入的 Host 提供模型能力。",
+                    "required": True,
+                    "default": "未配置",
+                    "example": "https://api.example.com/v1 · gpt-4o",
+                    "risk": "模型调用可能产生费用；请只填入你信任的服务商地址。密钥不显示明文。",
+                    "applies_when": "被执行方案引用或作为规划/审查模型时立即生效",
+                    "type": "object",
+                    "value": {
+                        "connection_id": connection["connection_id"],
+                        "provider_type": connection["provider_type"],
+                        "profile_id": connection.get("profile_id", ""),
+                        "base_url": connection.get("base_url", ""),
+                        "model": connection.get("model", ""),
+                        "secret_ref": _mask_secret(connection.get("secret_ref", "")),
+                        "status": connection.get("status", "UNCONFIGURED"),
+                        "enabled": connection.get("enabled", True),
+                        "is_default": connection.get("is_default", False),
+                        "purpose": connection.get("purpose", "any"),
+                    },
+                    "page_href": "/providers",
+                    "configured": connection.get("status") == "CONFIGURED",
+                }
+            )
+
+        # Provider adapter registry (type-level, informational).
         for provider in e3.list_providers():
             ptype = provider["provider_type"]
-            status = e3.provider_status(ptype)
-            configured = status.get("configured", False)
-            config = status if configured else {}
             caps = provider.get("capabilities") or {}
             provider_items.append(
                 {
@@ -139,21 +222,16 @@ class ConfigCenterService:
                     "zh_name": self._provider_zh(ptype),
                     "english_field": ptype,
                     "description": self._provider_desc(ptype),
-                    "purpose": "配置模型服务地址、模型 ID 与密钥引用。",
+                    "purpose": "模型服务的接口类型。",
                     "required": not caps.get("local_model", False),
-                    "default": "未配置",
-                    "example": "https://api.example.com/v1 · gpt-4o",
-                    "risk": "模型调用可能产生费用；请只填入你信任的服务商地址。密钥不显示明文。",
-                    "applies_when": "创建 Execution Profile 或启动任务时立即生效",
-                    "type": "object",
-                    "value": {
-                        "base_url": config.get("base_url", ""),
-                        "model": config.get("model", ""),
-                        "secret_ref": _mask_secret(config.get("secret_ref", "")),
-                        "status": config.get("status", "UNCONFIGURED"),
-                    },
+                    "default": "注册即可用",
+                    "example": "—",
+                    "risk": "—",
+                    "applies_when": "创建模型服务连接时选择接口类型",
+                    "type": "info",
+                    "value": ptype,
+                    "options": [],
                     "page_href": "/providers",
-                    "configured": configured,
                 }
             )
         for profile in e3.list_profiles():
@@ -163,13 +241,13 @@ class ConfigCenterService:
                     "group": "model_provider",
                     "zh_name": profile.get("display_name", profile["profile_id"]),
                     "english_field": profile["profile_id"],
-                    "description": "预置的模型服务商资料（端点协议约定）。",
-                    "purpose": "创建 Provider 配置时选择服务商。",
+                    "description": "供应商预设（如 Xiaomi MiMo / 自定义 OpenAI 兼容），只是预填参数的兼容预设，不是独立模型服务。",
+                    "purpose": "创建模型服务连接时选择供应商预设。",
                     "required": False,
                     "default": "—",
                     "example": profile.get("default_base_url", ""),
                     "risk": "—",
-                    "applies_when": "配置 Provider 时",
+                    "applies_when": "配置模型服务连接时",
                     "type": "info",
                     "value": profile["profile_id"],
                     "value_label": f"{profile.get('adapter_type', '')} · {profile.get('display_name', '')}",
@@ -181,6 +259,12 @@ class ConfigCenterService:
         profile_items: list[dict[str, Any]] = []
         budget_items: list[dict[str, Any]] = []
         for xp in e3.list_execution_profiles():
+            mode_label = {
+                "AES_MANAGED": "AES 指定模型服务",
+                "HOST_MANAGED": "Host 自行管理模型",
+                "HOST_FIXED": "Host 固定模型（AES 无法修改）",
+                "UNSUPPORTED": "不受支持",
+            }.get(xp.get("provider_control_mode", ""), xp.get("provider_control_mode", ""))
             profile_items.append(
                 {
                     "key": f"execution.{xp['profile_id']}",
@@ -188,22 +272,24 @@ class ConfigCenterService:
                     "zh_name": xp["name"],
                     "english_field": xp["profile_id"],
                     "description": (
-                        f"Host {xp['host_type']} + Provider {xp.get('provider_type') or '由 Host 决定'}"
-                        f"{' + ' + xp.get('provider_profile', '') if xp.get('provider_profile') else ''}"
+                        f"执行器 {xp['host_type']} + 模型来源 {mode_label}"
+                        f"{' + ' + str(xp.get('provider_connection_id', '')) if xp.get('provider_connection_id') else ''}"
                     ),
-                    "purpose": "任务运行时使用的 Host / Provider 组合。",
+                    "purpose": "任务运行时使用的执行器 / 模型来源组合。",
                     "required": False,
                     "default": "—",
-                    "example": "如：Generic Command Host + OpenAI 兼容服务",
-                    "risk": "选择付费 Provider 会产生模型调用费用。",
-                    "applies_when": "启动任务选择此执行配置时立即生效",
+                    "example": "如：通用命令执行器 + OpenAI 兼容模型服务",
+                    "risk": "选择付费模型服务会产生模型调用费用。",
+                    "applies_when": "启动任务选择此执行方案时立即生效",
                     "type": "object",
                     "value": {
                         "host_type": xp["host_type"],
                         "provider_type": xp.get("provider_type", ""),
                         "provider_profile": xp.get("provider_profile", ""),
+                        "provider_connection_id": xp.get("provider_connection_id", ""),
                         "model": xp.get("model", ""),
                         "mode": xp.get("provider_control_mode", "HOST_MANAGED"),
+                        "mode_label": mode_label,
                         "max_model_requests": xp.get("max_model_requests", 20),
                         "allow_paid_overage": xp.get("allow_paid_overage", False),
                     },

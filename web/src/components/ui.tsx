@@ -51,6 +51,47 @@ export function InfoBanner({
   return <div className={`info-banner ${className}`.trim()}>{children}</div>;
 }
 
+/**
+ * Module guidance (S13 §1): every menu page opens with a concise Chinese
+ * explanation of what the module solves, when to configure it, which flows it
+ * affects and the recommended first action for a newcomer. English technical
+ * IDs stay secondary, never the headline.
+ */
+export function ModuleGuide({
+  title,
+  children,
+  when,
+  affects,
+  beginner,
+}: {
+  title: string;
+  children: ReactNode;
+  when: string;
+  affects: string;
+  beginner: string;
+}) {
+  return (
+    <section className="module-guide" aria-label={title}>
+      <h2 className="module-guide-title">{title}</h2>
+      <div className="module-guide-body">{children}</div>
+      <dl className="module-guide-meta">
+        <div>
+          <dt>什么时候需要配置</dt>
+          <dd>{when}</dd>
+        </div>
+        <div>
+          <dt>配置会影响哪些流程</dt>
+          <dd>{affects}</dd>
+        </div>
+        <div>
+          <dt>推荐的新手操作</dt>
+          <dd>{beginner}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 export function Dialog({
   title,
   children,

@@ -9,6 +9,7 @@ import {
   EmptyState,
   ErrorBanner,
   Loading,
+  ModuleGuide,
   ToastStack,
 } from "../components/ui";
 
@@ -37,6 +38,18 @@ export function Projects() {
     <div>
       <h1 className="page-title">项目</h1>
       <p className="page-subtitle">已导入的项目与最近的审计状态</p>
+
+      <ModuleGuide
+        title="项目管理"
+        when="导入已有项目、查看项目状态或发起审计时"
+        affects="项目审计、修复任务与审查流程"
+        beginner="导入项目后，在项目详情发起审计；对需人工确认的问题在「审查」页处理。"
+      >
+        <p>
+          项目是 AES 治理闭环的载体：每个项目可发起审计，审计发现问题进入审查，
+          已批准的发现项可汇总为修复任务交给 Coding Agent 执行。
+        </p>
+      </ModuleGuide>
 
       {error && <ErrorBanner message={error} />}
       {loading && !data && <Loading />}

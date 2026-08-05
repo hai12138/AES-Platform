@@ -8,6 +8,7 @@ import {
   ErrorBanner,
   InfoBanner,
   Loading,
+  ModuleGuide,
   ToastStack,
 } from "../components/ui";
 
@@ -142,6 +143,18 @@ export function Settings() {
       <p className="page-subtitle">
         所有用户可见配置都有中文说明。完整 Secret 永不显示明文。
       </p>
+
+      <ModuleGuide
+        title="配置中心"
+        when="理解或调整执行器、模型服务、执行方案、安全与预算配置时"
+        affects="执行方案、任务启动与模型调用"
+        beginner="从「模型服务」创建连接并测试，再到「执行方案」组合使用；这里集中查看全部配置与生效时机。"
+      >
+        <p>
+          每个配置项都有中文说明、用途、是否必填、默认值、风险提示与生效时机；
+          Secret 只以引用形式保存，界面始终不显示明文。
+        </p>
+      </ModuleGuide>
 
       <Card title="推荐预设">
         <div className="preset-grid">

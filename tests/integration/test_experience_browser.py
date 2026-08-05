@@ -179,6 +179,11 @@ def test_nl_project_creation_flow(tmp_path: Path) -> None:
             page.wait_for_timeout(1200)
             page.fill("#create-prompt", "创建一个 Python FastAPI 项目，包含用户登录、JWT 和基础测试")
             page.click("button:has-text('生成架构方案')")
+            page.wait_for_timeout(1200)
+            # With no AES planning model configured, the S13 §4 gate requires an
+            # explicit choice: confirm using the built-in template (never silent).
+            if page.locator("button:has-text('我明确选择使用内置模板')").count() > 0:
+                page.click("button:has-text('我明确选择使用内置模板')")
             page.wait_for_timeout(5000)
             body = page.inner_text("body")
             assert "项目目标" in body, f"architecture missing; body={body[:300]}"

@@ -24,7 +24,7 @@ function Sidebar() {
     <aside className="sidebar">
       <NavLink to="/" className="brand" end>
         AES Lab
-        <small>Agent Engineering Standard Lab</small>
+        <small>Agent 工程标准实验台</small>
       </NavLink>
       <nav>
         <NavLink to="/" end>
@@ -43,13 +43,13 @@ function Sidebar() {
           任务
         </NavLink>
         <NavLink to="/hosts" end>
-          Agent Host
+          Coding Agent 执行器
         </NavLink>
         <NavLink to="/providers" end>
-          Model Provider
+          模型服务
         </NavLink>
         <NavLink to="/execution-profiles" end>
-          执行配置
+          执行方案
         </NavLink>
         <NavLink to="/settings" end>
           配置中心

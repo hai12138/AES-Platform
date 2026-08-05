@@ -14,6 +14,7 @@ from aes_api.storage.e3_models import (
     ExecutionProfileModel,
     ModelProviderConfigurationModel,
     ModelProviderModel,
+    ProviderConnectionModel,
     ProviderProfileModel,
     TaskArtifactModel,
     TaskDecisionModel,
@@ -272,6 +273,103 @@ class E3Repository:
                 )
             )
 
+    # --------------------------------------------------- provider connections
+
+    def save_provider_connection(self, connection: dict[str, Any]) -> None:
+        now = _now()
+        with self.handle.session() as session:
+            existing = session.get(ProviderConnectionModel, connection["connection_id"])
+            if existing is None:
+                session.add(
+                    ProviderConnectionModel(
+                        id=connection["connection_id"],
+                        connection_id=connection["connection_id"],
+                        name=connection.get("name", ""),
+                        provider_type=connection.get("provider_type", "openai-compatible"),
+                        profile_id=connection.get("profile_id", ""),
+                        base_url=connection.get("base_url", ""),
+                        model=connection.get("model", ""),
+                        secret_ref=connection.get("secret_ref", ""),
+                        request_timeout=connection.get("request_timeout", 30),
+                        status=connection.get("status", "UNCONFIGURED"),
+                        enabled=connection.get("enabled", True),
+                        is_default=connection.get("is_default", False),
+                        purpose=connection.get("purpose", "any"),
+                        last_test_result=_dumps(connection.get("last_test_result", {})),
+                        created_at=connection.get("created_at", now),
+                        updated_at=now,
+                        payload=_dumps(connection.get("payload", {})),
+                    )
+                )
+            else:
+                for key in ("name", "provider_type", "profile_id", "base_url", "model",
+                            "secret_ref", "request_timeout", "status", "enabled",
+                            "is_default", "purpose"):
+                    if key in connection:
+                        setattr(existing, key, connection[key])
+                existing.updated_at = now
+                if "last_test_result" in connection:
+                    existing.last_test_result = _dumps(connection["last_test_result"])
+                if "payload" in connection:
+                    existing.payload = _dumps(connection.get("payload", {}))
+
+    def get_provider_connection(self, connection_id: str) -> dict[str, Any] | None:
+        with self.handle.session() as session:
+            row = session.get(ProviderConnectionModel, connection_id)
+            if row is None:
+                return None
+            return {
+                "connection_id": row.connection_id,
+                "name": row.name,
+                "provider_type": row.provider_type,
+                "profile_id": row.profile_id,
+                "base_url": row.base_url,
+                "model": row.model,
+                "secret_ref": row.secret_ref,
+                "request_timeout": row.request_timeout,
+                "status": row.status,
+                "enabled": row.enabled,
+                "is_default": row.is_default,
+                "purpose": row.purpose,
+                "last_test_result": _loads(row.last_test_result, {}),
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+                "payload": _loads(row.payload, {}),
+            }
+
+    def list_provider_connections(self) -> list[dict[str, Any]]:
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(ProviderConnectionModel).order_by(ProviderConnectionModel.name)
+            ).all()
+            return [
+                {
+                    "connection_id": row.connection_id,
+                    "name": row.name,
+                    "provider_type": row.provider_type,
+                    "profile_id": row.profile_id,
+                    "base_url": row.base_url,
+                    "model": row.model,
+                    "secret_ref": row.secret_ref,
+                    "request_timeout": row.request_timeout,
+                    "status": row.status,
+                    "enabled": row.enabled,
+                    "is_default": row.is_default,
+                    "purpose": row.purpose,
+                    "last_test_result": _loads(row.last_test_result, {}),
+                    "updated_at": row.updated_at,
+                }
+                for row in rows
+            ]
+
+    def delete_provider_connection(self, connection_id: str) -> None:
+        with self.handle.session() as session:
+            session.execute(
+                delete(ProviderConnectionModel).where(
+                    ProviderConnectionModel.connection_id == connection_id
+                )
+            )
+
     # ------------------------------------------------------ execution profiles
 
     def save_execution_profile(self, profile: dict[str, Any]) -> None:
@@ -287,6 +385,7 @@ class E3Repository:
                     host_type=profile["host_type"],
                     provider_type=profile.get("provider_type", ""),
                     provider_profile=profile.get("provider_profile", ""),
+                    provider_connection_id=profile.get("provider_connection_id", ""),
                     model=profile.get("model", ""),
                     provider_control_mode=profile.get("provider_control_mode", "HOST_MANAGED"),
                     max_model_requests=profile.get("max_model_requests", 20),
@@ -307,6 +406,7 @@ class E3Repository:
                 "host_type": row.host_type,
                 "provider_type": row.provider_type,
                 "provider_profile": row.provider_profile,
+                "provider_connection_id": row.provider_connection_id,
                 "model": row.model,
                 "provider_control_mode": row.provider_control_mode,
                 "max_model_requests": row.max_model_requests,
@@ -314,9 +414,14 @@ class E3Repository:
                 "policy": _loads(row.policy, {}),
             }
 
-    def list_execution_profiles(self) -> list[dict[str, Any]]:
+    def list_execution_profiles(self, provider_connection_id: str = "") -> list[dict[str, Any]]:
         with self.handle.session() as session:
-            rows = session.scalars(select(ExecutionProfileModel).order_by(ExecutionProfileModel.name)).all()
+            query = select(ExecutionProfileModel).order_by(ExecutionProfileModel.name)
+            if provider_connection_id:
+                query = query.where(
+                    ExecutionProfileModel.provider_connection_id == provider_connection_id
+                )
+            rows = session.scalars(query).all()
             return [
                 {
                     "profile_id": row.profile_id,
@@ -324,6 +429,7 @@ class E3Repository:
                     "host_type": row.host_type,
                     "provider_type": row.provider_type,
                     "provider_profile": row.provider_profile,
+                    "provider_connection_id": row.provider_connection_id,
                     "model": row.model,
                     "provider_control_mode": row.provider_control_mode,
                     "max_model_requests": row.max_model_requests,
@@ -580,6 +686,9 @@ class E3Repository:
                     timed_out=bool(result.get("timed_out", False)),
                     snapshot=_dumps(result.get("snapshot", {})),
                     kind=result.get("kind", "primary"),
+                    resolved_command=result.get("resolved_command", ""),
+                    python_path=result.get("python_path", ""),
+                    env_source=result.get("env_source", ""),
                     started_at=result.get("started_at", _now()),
                     completed_at=result.get("completed_at"),
                 )
@@ -596,6 +705,8 @@ class E3Repository:
                  "stderr": row.stderr, "working_directory": row.working_directory,
                  "tree_ref": row.tree_ref, "timed_out": row.timed_out,
                  "snapshot": _loads(row.snapshot, {}), "kind": row.kind,
+                 "resolved_command": row.resolved_command, "python_path": row.python_path,
+                 "env_source": row.env_source,
                  "started_at": row.started_at, "completed_at": row.completed_at}
                 for row in rows
             ]
