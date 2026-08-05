@@ -481,7 +481,10 @@ class OrchestrationService:
             try:
                 self._supervisor_loop(task, plan, run["run_id"], adapter, profile, source, max_rounds, cancel_event)
             except Exception as exc:  # noqa: BLE001 - never leave a task hanging
-                self.repo.save_run({"run_id": run["run_id"], "status": "FAILED", "payload": {"error": str(exc)}})
+                existing = self.repo.get_run(run["run_id"]) or {}
+                payload = dict(existing.get("payload") or {})
+                payload["error"] = str(exc)
+                self.repo.save_run({"run_id": run["run_id"], "status": "FAILED", "payload": payload})
                 self.repo.update_task_status(task_id, "FAILED")
             finally:
                 self._active_runs.pop(run["run_id"], None)

@@ -441,6 +441,35 @@ def test_no_evidence_and_weakening_repair_loop(authed, harness) -> None:
     assert task["status"] == "WAITING_APPROVAL"
 
 
+# ------------------------------------------------------------ test evidence
+
+
+def test_save_multiple_test_results_per_run(harness) -> None:
+    """A run can record the primary test command PLUS evidence commands
+    (unique row ids, no UNIQUE-constraint collision)."""
+    from datetime import datetime
+
+    e3 = harness["services"].e3
+    repo = e3.repo
+    task = e3.create_task("PRJ-MULTI0001", "multi", "goal")
+    task_id = task["task_id"]
+    e3.generate_plan(task_id, "")
+    run_id = "RUN-MULTI0001"
+    repo.save_run({"run_id": run_id, "task_id": task_id, "plan_id": f"plan-{task_id}",
+                   "status": "TESTING", "started_at": datetime.now()})
+    base = {"run_id": run_id, "exit_code": 0, "passed": 1, "failed": 0, "skipped": 0,
+            "started_at": datetime.now(), "completed_at": datetime.now()}
+    repo.save_test_result({**base, "command": "python -m pytest tests -q", "kind": "primary"})
+    repo.save_test_result({**base, "command": "docker compose config", "kind": "evidence"})
+    repo.save_test_result({**base, "command": "python -m compileall -q src", "kind": "evidence"})
+    results = repo.get_test_results(run_id)
+    assert len(results) == 3
+    assert {r["kind"] for r in results} == {"primary", "evidence"}
+    assert {r["command"] for r in results} == {
+        "python -m pytest tests -q", "docker compose config", "python -m compileall -q src",
+    }
+
+
 # ------------------------------------------------------------ reviewer units
 
 

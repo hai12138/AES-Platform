@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from aes_api.storage.e3_models import (
     AgentHostConfigurationModel,
@@ -557,9 +557,20 @@ class E3Repository:
 
     def save_test_result(self, result: dict[str, Any]) -> None:
         with self.handle.session() as session:
+            # A run may record several AES-executed commands (the primary test
+            # command plus per-criterion evidence commands). Sequence the ids so
+            # they never collide on the same run.
+            seq = result.get("sequence")
+            if seq is None:
+                seq = session.scalar(
+                    select(func.count()).select_from(TaskTestResultModel).where(
+                        TaskTestResultModel.run_id == result["run_id"]
+                    )
+                )
+                seq = int(seq or 0)
             session.add(
                 TaskTestResultModel(
-                    id=f"tr-{result['run_id']}-{result.get('sequence', 0)}",
+                    id=f"tr-{result['run_id']}-{seq}",
                     run_id=result["run_id"], command=result.get("command", ""),
                     exit_code=result.get("exit_code"), passed=result.get("passed", 0),
                     failed=result.get("failed", 0), skipped=result.get("skipped", 0),
