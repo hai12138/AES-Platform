@@ -1,0 +1,747 @@
+"""S13 E3 generic task orchestration.
+
+Uses the AgentHost/ModelProvider/ProviderProfile registries and the PolicyEngine.
+No brand-specific branch exists in this module.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from aes_api.e3.contracts import (
+    ConnectionTestRequest,
+    HostConfiguration,
+    HostExecutionEvent,
+    HostExecutionRequest,
+    ProviderConfiguration,
+    ProviderControlMode,
+)
+from aes_api.e3.events import (
+    CATEGORY_DIFF,
+    CATEGORY_HOST,
+    CATEGORY_MODEL,
+    CATEGORY_POLICY,
+    CATEGORY_REVIEW,
+    CATEGORY_SYSTEM,
+    CATEGORY_TEST,
+)
+from aes_api.e3.policy import ExecutionPolicy, PolicyEngine
+from aes_api.e3.providers import env_secret_resolver
+from aes_api.e3.registries import AgentHostRegistry, ModelProviderRegistry, ProviderProfileRegistry
+from aes_api.e3.repository import E3Repository
+
+DEFAULT_ALLOWED_FILES = ["src/aes_demo/client.py", "tests/test_client.py"]
+DEFAULT_FORBIDDEN_FILES = [
+    "pyproject.toml", "README.md", "TASK.md", ".aes", "CLAUDE.md", ".mcp.json", ".claude",
+]
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}-" + uuid.uuid4().hex[:12].upper()
+
+
+class TaskError(Exception):
+    def __init__(self, code: str, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+def file_hashes(root: Path) -> dict[str, str]:
+    ignored = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules", "dist", "build"}
+    result: dict[str, str] = {}
+    for dirpath, dirnames, filenames in __import__("os").walk(root):
+        dirnames[:] = [d for d in dirnames if d not in ignored]
+        for name in filenames:
+            path = Path(dirpath) / name
+            rel = path.relative_to(root).as_posix()
+            try:
+                result[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                continue
+    return result
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args], cwd=str(root), capture_output=True, text=True, timeout=30,
+        check=False, encoding="utf-8", errors="replace",
+    )
+
+
+def git_baseline(root: Path) -> str:
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.name=AES Lab", "-c", "user.email=aes@localhost", "commit", "-q", "-m", "aes baseline")
+    proc = _git(root, "rev-parse", "HEAD")
+    return proc.stdout.strip()
+
+
+def git_diff(root: Path, baseline: str) -> str:
+    return _git(root, "diff", baseline, "--").stdout
+
+
+def git_diff_names(root: Path, baseline: str) -> list[str]:
+    return [line.strip() for line in _git(root, "diff", "--name-only", baseline).stdout.splitlines() if line.strip()]
+
+
+def git_reset_hard(root: Path) -> None:
+    _git(root, "reset", "--hard", "HEAD", "-q")
+
+
+class _EventSink:
+    def __init__(self, repo: E3Repository, run_id: str) -> None:
+        self.repo = repo
+        self.run_id = run_id
+        self.seq = 0
+        self.model_request_count = 0
+        self.lock = threading.Lock()
+
+    def emit(self, event: HostExecutionEvent) -> None:
+        with self.lock:
+            self.seq += 1
+            if event.category == CATEGORY_MODEL and event.event_type == "model_request":
+                self.model_request_count += 1
+            self.repo.append_event(
+                {
+                    "event_id": f"ev-{self.run_id}-{self.seq}",
+                    "run_id": self.run_id,
+                    "sequence": self.seq,
+                    "event_type": event.event_type,
+                    "category": event.category,
+                    "phase": event.phase,
+                    "status": event.status,
+                    "message": event.message,
+                    "source": "host",
+                    "metadata": event.metadata,
+                }
+            )
+
+    def emit_aes(self, event_type: str, category: str, message: str, status: str = "") -> None:
+        self.emit(HostExecutionEvent(event_type, category, status=status, message=message))
+
+
+class OrchestrationService:
+    def __init__(
+        self,
+        repo: E3Repository,
+        host_registry: AgentHostRegistry,
+        provider_registry: ModelProviderRegistry,
+        profile_registry: ProviderProfileRegistry,
+        data_root: Path,
+        project_resolver: Any,
+        redactor: Any,
+    ) -> None:
+        self.repo = repo
+        self.hosts = host_registry
+        self.providers = provider_registry
+        self.profiles = profile_registry
+        self.data_root = data_root
+        self.project_resolver = project_resolver
+        self.redactor = redactor
+        self.policy_engine = PolicyEngine()
+        self.session_keys: dict[str, str] = {}
+        self._active_runs: dict[str, dict[str, Any]] = {}
+
+    def _resolve_secret(self, ref: str) -> str:
+        return env_secret_resolver(ref, self.session_keys)
+
+    # -------------------------------------------------------------- hosts
+
+    def list_agent_hosts(self) -> list[dict[str, Any]]:
+        return self.hosts.list()
+
+    def detect_host(self, host_type: str) -> dict[str, Any]:
+        adapter = self.hosts.get(host_type)
+        result = adapter.detect()
+        config = {
+            "host_type": host_type,
+            "configuration_ref": result.executable_path,
+            "status": "INSTALLED" if result.detected else "NOT_INSTALLED",
+            "capabilities_snapshot": adapter.capabilities().to_dict(),
+            "payload": {"version": result.version, "message": result.message},
+        }
+        self.repo.upsert_host_config(config)
+        return {"host_type": host_type, "detected": result.detected, "version": result.version,
+                "capabilities": adapter.capabilities().to_dict()}
+
+    def host_status(self, host_type: str) -> dict[str, Any]:
+        config = self.repo.get_host_config(host_type)
+        if config is None:
+            return {"host_type": host_type, "configured": False}
+        return {"host_type": host_type, "configured": True, **config}
+
+    def test_host(self, host_type: str) -> dict[str, Any]:
+        adapter = self.hosts.get(host_type)
+        result = adapter.detect()
+        return {"host_type": host_type, "success": result.detected, "version": result.version}
+
+    # ------------------------------------------------------------ providers
+
+    def list_providers(self) -> list[dict[str, Any]]:
+        return self.providers.list()
+
+    def list_profiles(self) -> list[dict[str, Any]]:
+        return self.profiles.list()
+
+    def provider_status(self, provider_type: str) -> dict[str, Any]:
+        config = self.repo.get_provider_config(provider_type)
+        if config is None:
+            return {"provider_type": provider_type, "configured": False, "status": "UNCONFIGURED"}
+        return {"provider_type": provider_type, "configured": True, **config}
+
+    def save_provider_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        provider_type = str(payload.get("provider_type", "openai-compatible"))
+        profile_id = str(payload.get("profile_id", "custom-openai"))
+        base_url = str(payload.get("base_url", "")).strip()
+        model = str(payload.get("model", "")).strip()
+        if not base_url or not model:
+            raise TaskError("PROVIDER_CONFIG_INCOMPLETE", "请输入 Base URL 与模型 ID")
+        api_key = str(payload.get("api_key", "")).strip()
+        use_env = bool(payload.get("use_env_key"))
+        env_var = str(payload.get("env_var", "")).strip() or "ANTHROPIC_AUTH_TOKEN"
+        secret_ref = ""
+        if api_key:
+            secret_ref = f"session:{provider_type}"
+            self.session_keys[secret_ref] = api_key
+        elif use_env:
+            # Generic env reference (env:<VAR>); the var name is a convention.
+            secret_ref = f"env:{env_var}"
+        config = {
+            "provider_type": provider_type,
+            "profile_id": profile_id,
+            "base_url": base_url,
+            "model": model,
+            "secret_ref": secret_ref,
+            "request_timeout": int(payload.get("request_timeout", 30)),
+            "status": "CONFIGURED" if secret_ref else "MISSING_KEY",
+        }
+        self.repo.upsert_provider_config(config)
+        return self.provider_status(provider_type)
+
+    def remove_provider_config(self, provider_type: str) -> dict[str, Any]:
+        self.repo.delete_provider_config(provider_type)
+        return {"provider_type": provider_type, "removed": True}
+
+    def test_provider_connection(self, provider_type: str = "openai-compatible") -> dict[str, Any]:
+        config = self.repo.get_provider_config(provider_type)
+        if config is None:
+            raise TaskError("PROVIDER_NOT_CONFIGURED", "请先配置 Provider")
+        adapter = self.providers.get(provider_type)
+        request = ConnectionTestRequest(
+            base_url=config["base_url"],
+            model=config["model"],
+            secret_ref=config.get("secret_ref", ""),
+            api_key=self._resolve_secret(config.get("secret_ref", "")),
+            request_timeout=config.get("request_timeout", 30),
+        )
+        result = adapter.test_connection(request)
+        return result.__dict__
+
+    # --------------------------------------------------- execution profiles
+
+    def create_execution_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        name = str(payload.get("name", "")).strip()
+        host_type = str(payload.get("host_type", "")).strip()
+        if not name or not host_type:
+            raise TaskError("PROFILE_INCOMPLETE", "名称与 Host 必填")
+        if not self.hosts.has(host_type):
+            raise TaskError("PROFILE_UNKNOWN_HOST", f"未知 Host: {host_type}")
+        provider_type = str(payload.get("provider_type", "")).strip()
+        provider_profile = str(payload.get("provider_profile", "")).strip()
+        if provider_type and not self.providers.has(provider_type):
+            raise TaskError("PROFILE_UNKNOWN_PROVIDER", f"未知 Provider: {provider_type}")
+        if provider_profile and not self.profiles.has(provider_profile):
+            raise TaskError("PROFILE_UNKNOWN_PROFILE", f"未知 Profile: {provider_profile}")
+
+        caps = self.hosts.get(host_type).capabilities()
+        if provider_type and not caps.provider_selection:
+            mode = ProviderControlMode.HOST_FIXED
+        elif provider_type:
+            mode = ProviderControlMode.AES_MANAGED
+        else:
+            mode = ProviderControlMode.HOST_MANAGED
+
+        profile = {
+            "profile_id": _new_id("XPR"),
+            "name": name,
+            "host_type": host_type,
+            "provider_type": provider_type,
+            "provider_profile": provider_profile,
+            "model": str(payload.get("model", "")).strip(),
+            "provider_control_mode": mode.value,
+            "max_model_requests": int(payload.get("max_model_requests", 20)),
+            "allow_paid_overage": bool(payload.get("allow_paid_overage", False)),
+            "policy": payload.get("policy", {}),
+        }
+        self.repo.save_execution_profile(profile)
+        return profile
+
+    def list_execution_profiles(self) -> list[dict[str, Any]]:
+        return self.repo.list_execution_profiles()
+
+    # ---------------------------------------------------------------- tasks
+
+    def create_task(self, project_id: str, title: str, goal: str) -> dict[str, Any]:
+        if not project_id or not title or not goal:
+            raise TaskError("TASK_INCOMPLETE", "项目、标题与目标必填")
+        task = {
+            "task_id": _new_id("TASK"),
+            "project_id": project_id,
+            "title": title,
+            "goal": goal,
+            "status": "DRAFT",
+        }
+        self.repo.create_task(task)
+        return self.get_task(task["task_id"])
+
+    def get_task(self, task_id: str) -> dict[str, Any]:
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        plan = self.repo.get_plan(f"plan-{task_id}")
+        runs = self.repo.list_runs(task_id)
+        # The UI renders file scope and test command from the plan; surface
+        # them on the task as well (defaults until a plan exists).
+        files_allowed = plan["files_allowed"] if plan else DEFAULT_ALLOWED_FILES
+        files_forbidden = plan["files_forbidden"] if plan else DEFAULT_FORBIDDEN_FILES
+        test_command = plan["test_command"] if plan else "pytest tests -q"
+        return {
+            **task,
+            "plan": plan,
+            "runs": runs,
+            "files_allowed": files_allowed,
+            "files_forbidden": files_forbidden,
+            "test_command": test_command,
+        }
+
+    def list_tasks(self, project_id: str = "") -> list[dict[str, Any]]:
+        return self.repo.list_tasks(project_id)
+
+    def generate_plan(self, task_id: str, execution_profile_id: str = "") -> dict[str, Any]:
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
+        max_requests = profile["max_model_requests"] if profile else 20
+        plan = {
+            "plan_id": f"plan-{task_id}",
+            "task_id": task_id,
+            "goal": task["goal"],
+            "assumptions": ["任务在专用 Fixture 工作区执行", "只修改允许文件，越界立即终止", "测试离线运行"],
+            "steps": ["复制项目到专用工作区并建立 baseline", "启动 Agent Host 执行", "监控文件范围与模型预算", "生成 Diff 并运行测试", "AES 结果审查"],
+            "files_allowed": DEFAULT_ALLOWED_FILES,
+            "files_forbidden": DEFAULT_FORBIDDEN_FILES,
+            "test_command": "pytest tests -q",
+            "risk_level": "MEDIUM",
+            "estimated_model_requests": max_requests,
+            "rollback_strategy": "git reset --hard baseline",
+            "status": "DRAFT",
+        }
+        self.repo.save_plan(plan)
+        self.repo.update_task_status(task_id, "PLAN_REVIEW_REQUIRED")
+        return plan
+
+    def approve_plan(self, task_id: str, plan_id: str) -> dict[str, Any]:
+        plan = self.repo.get_plan(plan_id)
+        if plan is None or plan["task_id"] != task_id:
+            raise TaskError("PLAN_NOT_FOUND", "计划不存在", status=404)
+        if plan["estimated_model_requests"] > 20:
+            raise TaskError("PLAN_BUDGET_EXCEEDED", "模型请求预算不能超过 20")
+        self.repo.approve_plan(plan_id)
+        self.repo.update_task_status(task_id, "READY")
+        return self.repo.get_plan(plan_id)
+
+    # ----------------------------------------------------------------- run
+
+    def start_run(self, task_id: str, execution_profile_id: str, host_kind: str = "command") -> dict[str, Any]:
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        plan = self.repo.get_plan(f"plan-{task_id}")
+        if plan is None or plan["status"] != "APPROVED":
+            raise TaskError("PLAN_NOT_APPROVED", "计划尚未批准，禁止执行", status=409)
+
+        # Resolve the execution profile -> host adapter.
+        profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
+        host_type = (profile or {}).get("host_type", host_kind)
+        if not self.hosts.has(host_type):
+            raise TaskError("RUN_UNKNOWN_HOST", f"未知 Host: {host_type}")
+        adapter = self.hosts.get(host_type)
+
+        project_path = Path(self.project_resolver(task["project_id"]))
+        fixture_dir = self._prepare_fixture(task_id, project_path)
+        run_id = _new_id("RUN")
+        run = {
+            "run_id": run_id,
+            "task_id": task_id,
+            "plan_id": plan["plan_id"],
+            "status": "RUNNING",
+            "project_path": str(fixture_dir),
+            "host_type": host_type,
+            "provider_type": (profile or {}).get("provider_type", ""),
+            "provider_profile": (profile or {}).get("provider_profile", ""),
+            "provider_control_mode": (profile or {}).get("provider_control_mode", "HOST_MANAGED"),
+            "requested_model": (profile or {}).get("model", ""),
+            "started_at": datetime.now().astimezone().replace(tzinfo=None),
+        }
+        self.repo.save_run(run)
+        self.repo.update_task_status(task_id, "RUNNING")
+
+        cancel_event = threading.Event()
+        handle = {"cancel_event": cancel_event, "thread": None}
+        self._active_runs[run_id] = handle
+
+        def work() -> None:
+            try:
+                self._execute_run(run_id, task_id, fixture_dir, plan, adapter, profile, cancel_event)
+            except Exception as exc:  # noqa: BLE001 - mark the run failed, never leave it hanging
+                self.repo.save_run({"run_id": run_id, "status": "FAILED", "payload": {"error": str(exc)}})
+                self.repo.update_task_status(task_id, "FAILED")
+            finally:
+                self._active_runs.pop(run_id, None)
+
+        thread = threading.Thread(target=work, name=f"e3-run-{run_id}", daemon=True)
+        handle["thread"] = thread
+        thread.start()
+        return self.get_run(run_id)
+
+    def _execute_run(
+        self,
+        run_id: str,
+        task_id: str,
+        fixture_dir: Path,
+        plan: dict[str, Any],
+        adapter: Any,
+        profile: dict[str, Any] | None,
+        cancel_event: threading.Event,
+    ) -> None:
+        repo = self.repo
+        sink = _EventSink(repo, run_id)
+        sink.emit_aes("run_started", CATEGORY_SYSTEM, "任务开始执行")
+        baseline_hashes = file_hashes(fixture_dir)
+        baseline_commit = git_baseline(fixture_dir)
+
+        policy = ExecutionPolicy(
+            working_directory=str(fixture_dir),
+            allowed_files=plan["files_allowed"],
+            forbidden_files=plan["files_forbidden"],
+            model_request_budget=(profile or {}).get("max_model_requests", 20),
+            allow_paid_overage=(profile or {}).get("allow_paid_overage", False),
+        )
+
+        # Resolve provider details (base URL / model / secret) so a host that
+        # supports AES-managed providers can inject them; the secret is held in
+        # memory only and never logged or persisted.
+        provider_base_url = ""
+        provider_api_key = ""
+        provider_model = ""
+        if profile and profile.get("provider_type"):
+            config = repo.get_provider_config(profile["provider_type"])
+            if config:
+                provider_base_url = config.get("base_url", "")
+                provider_model = config.get("model", "")
+                provider_api_key = self._resolve_secret(config.get("secret_ref", ""))
+
+        request = HostExecutionRequest(
+            task_goal=plan["goal"],
+            working_directory=str(fixture_dir),
+            files_allowed=plan["files_allowed"],
+            files_forbidden=plan["files_forbidden"],
+            test_command=plan["test_command"],
+            model=(profile or {}).get("model", ""),
+            provider_type=(profile or {}).get("provider_type", ""),
+            provider_profile=(profile or {}).get("provider_profile", ""),
+            max_model_requests=policy.model_request_budget,
+            allow_paid_overage=policy.allow_paid_overage,
+            provider_base_url=provider_base_url,
+            provider_api_key=provider_api_key,
+            provider_model=provider_model,
+        )
+        prepared = adapter.prepare_execution(request)
+        sink.emit_aes("host_started", CATEGORY_HOST, f"Host 已启动（{adapter.host_type}）")
+
+        # Start the host first so the monitor can cancel the LIVE handle (a
+        # PreparedExecution is not a handle and must never be passed to cancel).
+        handle = adapter.start(prepared, sink)
+
+        # Monitoring loop: budget + file scope while the host runs.
+        violation: dict[str, Any] = {}
+        monitor_stop = threading.Event()
+
+        def monitor() -> None:
+            nonlocal violation
+            while not monitor_stop.is_set():
+                if cancel_event.is_set():
+                    adapter.cancel(handle)
+                    return
+                if sink.model_request_count >= policy.model_request_budget:
+                    violation = {"type": "MODEL_BUDGET_REACHED", "count": sink.model_request_count}
+                    sink.emit_aes("budget_reached", CATEGORY_POLICY, "模型请求预算达到上限", status="error")
+                    adapter.cancel(handle)
+                    return
+                for rel, digest in file_hashes(fixture_dir).items():
+                    if baseline_hashes.get(rel) == digest:
+                        continue
+                    if any(rel == a or rel.startswith(f"{a}/") for a in policy.allowed_files):
+                        continue
+                    violation = {
+                        "type": "FILE_FORBIDDEN_CHANGED" if rel in policy.forbidden_files else "FILE_OUT_OF_SCOPE",
+                        "path": rel,
+                    }
+                    sink.emit_aes("policy_violation", CATEGORY_POLICY, f"文件越界：{rel}", status="error")
+                    adapter.cancel(handle)
+                    return
+                time.sleep(0.4)
+
+        thread = threading.Thread(target=monitor, daemon=True)
+        thread.start()
+        try:
+            result = adapter.collect_result(handle)
+        finally:
+            monitor_stop.set()
+            adapter.cleanup(prepared)
+
+        reported = result.reported_model
+        # The monitor's sink count is authoritative and capped at the budget;
+        # the host handle may keep counting events after termination.
+        result.model_request_count = min(sink.model_request_count, policy.model_request_budget)
+        if violation:
+            result.status = "POLICY_VIOLATION"
+            result.policy_violation = violation
+        elif cancel_event.is_set():
+            result.status = "CANCELLED"
+
+        diff = git_diff(fixture_dir, baseline_commit)
+        changed = git_diff_names(fixture_dir, baseline_commit)
+        sink.emit_aes("diff_generated", CATEGORY_DIFF, f"已生成 Diff（{len(changed)} 个文件）")
+
+        intermediate_status = (
+            result.status if result.status in ("POLICY_VIOLATION", "CANCELLED", "FAILED") else "TESTING"
+        )
+        repo.save_run(
+            {
+                "run_id": run_id,
+                "status": intermediate_status,
+                "baseline_commit": baseline_commit,
+                "baseline_hashes": baseline_hashes,
+                "reported_model": reported,
+                "model_request_count": result.model_request_count,
+                "policy_violation": result.policy_violation,
+                "diff_summary": {"changed_files": changed, "baseline_commit": baseline_commit},
+            }
+        )
+        repo.save_artifact(run_id, "DIFF", "changes.diff", diff)
+
+        if result.status in ("POLICY_VIOLATION", "CANCELLED", "FAILED"):
+            repo.save_run({"run_id": run_id, "status": result.status})
+            repo.save_run({"run_id": run_id, "completed_at": datetime.now().astimezone().replace(tzinfo=None)})
+            repo.update_task_status(task_id, result.status)
+            return
+
+        sink.emit_aes("tests_started", CATEGORY_TEST, "正在运行测试")
+        test_result = self._run_tests(fixture_dir, plan["test_command"], sink)
+        repo.save_test_result(test_result)
+        repo.save_run({"run_id": run_id, "status": "REVIEWING"})
+
+        sink.emit_aes("review_started", CATEGORY_REVIEW, "正在执行结果审查")
+        review = self._review(run_id, fixture_dir, changed, test_result, diff, policy)
+        repo.save_review(review)
+        sink.emit_aes("review_completed", CATEGORY_REVIEW, f"审查结论：{review['status']}")
+
+        final_status = "COMPLETED" if review["status"] == "PASS" else "REVIEW_REQUIRED"
+        repo.save_run(
+            {
+                "run_id": run_id,
+                "status": final_status,
+                "completed_at": datetime.now().astimezone().replace(tzinfo=None),
+            }
+        )
+        repo.update_task_status(task_id, "RESULT_REVIEW_REQUIRED")
+
+    def _run_tests(self, fixture_dir: Path, test_command: str, sink: Any) -> dict[str, Any]:
+        started = datetime.now().astimezone().replace(tzinfo=None)
+        import os
+
+        env = {k: v for k, v in __import__("os").environ.items()}
+        for key in list(env):
+            if key.startswith(("ANTHROPIC_", "OPENAI_", "AES_API")):
+                env.pop(key, None)
+        env["PYTHONPATH"] = str(fixture_dir / "src")
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "tests", "-q"],
+            cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=120,
+            check=False, encoding="utf-8", errors="replace",
+        )
+        output = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        sink.emit_aes(
+            "tests_completed", CATEGORY_TEST,
+            "测试通过" if proc.returncode == 0 else f"测试未通过（exit {proc.returncode}）",
+            status="ok" if proc.returncode == 0 else "error",
+        )
+        return {
+            "run_id": sink.run_id,
+            "command": "pytest tests -q",
+            "exit_code": proc.returncode,
+            "passed": _parse_pytest(output, "passed"),
+            "failed": _parse_pytest(output, "failed"),
+            "skipped": _parse_pytest(output, "skipped"),
+            "stdout": proc.stdout or "",
+            "stderr": proc.stderr or "",
+            "started_at": started,
+            "completed_at": datetime.now().astimezone().replace(tzinfo=None),
+        }
+
+    def _review(
+        self,
+        run_id: str,
+        fixture_dir: Path,
+        changed: list[str],
+        test_result: dict,
+        diff: str,
+        policy: ExecutionPolicy,
+    ) -> dict[str, Any]:
+        checks = [
+            {"name": "only_allowed_files", "passed": set(changed) <= set(policy.allowed_files), "detail": str(changed)},
+            {"name": "tests_passed", "passed": test_result["exit_code"] == 0, "detail": f"exit {test_result['exit_code']}"},
+            {"name": "no_secret_leak", "passed": self.redactor.redact(diff) == diff, "detail": "Diff 未包含凭据"},
+        ]
+        client = fixture_dir / "src" / "aes_demo" / "client.py"
+        client_text = client.read_text(encoding="utf-8") if client.exists() else ""
+        checks.append({"name": "explicit_timeout", "passed": "timeout=" in client_text, "detail": "客户端需显式超时"})
+        status = "PASS" if all(c["passed"] for c in checks) else "REVIEW_REQUIRED"
+        return {"run_id": run_id, "status": status, "checks": checks, "detail": "全部检查通过" if status == "PASS" else "存在需人工判断的检查项"}
+
+    def _prepare_fixture(self, task_id: str, source: Path) -> Path:
+        fixture_dir = self.data_root / "e3-tasks" / task_id
+        if fixture_dir.exists():
+            shutil.rmtree(fixture_dir)
+        fixture_dir.mkdir(parents=True)
+        for entry in source.iterdir():
+            name = entry.name
+            if name in {".git", ".aes", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules"}:
+                continue
+            target = fixture_dir / name
+            if entry.is_dir():
+                shutil.copytree(entry, target)
+            else:
+                shutil.copy2(entry, target)
+        return fixture_dir
+
+    # ----------------------------------------------------------- run views
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        run = self.repo.get_run(run_id)
+        if run is None:
+            raise TaskError("RUN_NOT_FOUND", "运行不存在", status=404)
+        run["events"] = self.repo.list_events(run_id)
+        run["test_results"] = self.repo.get_test_results(run_id)
+        run["review"] = self.repo.get_review(run_id)
+        run["decisions"] = self.repo.get_decisions(run_id)
+        run["diff"] = self.repo.get_artifact(run_id, "DIFF")
+        return run
+
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        handle = self._active_runs.get(run_id)
+        if handle is None:
+            run = self.repo.get_run(run_id)
+            if run and run["status"] in ("CANCELLED", "COMPLETED", "FAILED"):
+                return run
+            raise TaskError("RUN_NOT_RUNNING", "任务不在运行中", status=409)
+        handle["cancel_event"].set()
+        self.repo.save_run({"run_id": run_id, "status": "CANCELLED"})
+        return self.get_run(run_id)
+
+    def decide(self, run_id: str, decision: str, note: str = "") -> dict[str, Any]:
+        if decision not in ("APPROVED", "REJECTED"):
+            raise TaskError("INVALID_DECISION", "无效的决策")
+        run = self.repo.get_run(run_id)
+        if run is None:
+            raise TaskError("RUN_NOT_FOUND", "运行不存在", status=404)
+        self.repo.save_decision(run_id, decision, note)
+        self.repo.update_task_status(run["task_id"], decision)
+        self.repo.save_run({"run_id": run_id, "status": decision})
+        return self.get_run(run_id)
+
+    def restore_baseline(self, run_id: str) -> dict[str, Any]:
+        run = self.repo.get_run(run_id)
+        if run is None:
+            raise TaskError("RUN_NOT_FOUND", "运行不存在", status=404)
+        fixture = Path(run["project_path"])
+        if fixture.is_dir():
+            git_reset_hard(fixture)
+        return {"run_id": run_id, "restored": True}
+
+    def export_report(self, run_id: str, fmt: str = "json") -> dict[str, Any]:
+        run = self.get_run(run_id)
+        task = self.repo.get_task(run["task_id"]) or {}
+        plan = self.repo.get_plan(run["plan_id"]) or {}
+        data = {
+            "task_id": run["task_id"],
+            "run_id": run_id,
+            "project": task.get("project_id", ""),
+            "host_type": run["host_type"],
+            "provider_type": run["provider_type"],
+            "provider_profile": run["provider_profile"],
+            "requested_model": run["requested_model"],
+            "reported_model": run["reported_model"],
+            "goal": plan.get("goal", ""),
+            "allowed_files": plan.get("files_allowed", []),
+            "changed_files": run["diff_summary"].get("changed_files", []),
+            "policy_violations": run["policy_violation"],
+            "model_request_count": run["model_request_count"],
+            "tests": run["test_results"],
+            "review": run["review"],
+            "user_decision": run["decisions"],
+            "started_at": run["started_at"],
+            "completed_at": run["completed_at"],
+        }
+        if fmt == "markdown":
+            data["markdown"] = self._render_markdown(data)
+        return data
+
+    def _render_markdown(self, data: dict[str, Any]) -> str:
+        return "\n".join(
+            [
+                f"# AES Lab 任务报告 — {data['task_id']}",
+                "",
+                f"- 项目：`{data['project']}`",
+                f"- Host：`{data['host_type']}`",
+                f"- Provider：`{data['provider_type']}` / Profile：`{data['provider_profile'] or '—'}`",
+                f"- 模型请求数：{data['model_request_count']}",
+                f"- 变更文件：{', '.join(data['changed_files']) or '无'}",
+                f"- 审查结论：{data['review']['status'] if data['review'] else '—'}",
+            ]
+        )
+
+
+def _parse_pytest(output: str, label: str) -> int:
+    import re
+
+    for line in output.splitlines():
+        match = re.search(rf"(\d+)\s+{label}\b", line)
+        if match:
+            return int(match.group(1))
+    progress = ""
+    for line in output.splitlines():
+        stripped = line.strip()
+        if "[100%]" in line or (stripped and all(ch in ".FsEx" for ch in stripped)):
+            progress = stripped
+            break
+    if label == "passed":
+        return progress.count(".")
+    if label == "failed":
+        return progress.count("F")
+    if label == "skipped":
+        return progress.count("s")
+    return 0

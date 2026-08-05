@@ -9,253 +9,121 @@
 补充对应单元测试，并输出变更说明。
 ```
 
+普通用户全程在界面完成，不需要使用命令行。CLI 是高级用户的入口（见文末）。
+
 ## 体验路径总览
 
 ```text
 启动 AES Lab
-→ 导入 examples/aes-demo-project
-→ 查看示例任务
-→ 让 Claude Code 执行任务
-→ AES 生成计划
-→ 限定允许修改文件
-→ 修改代码
-→ 添加测试
-→ 运行测试
-→ 查看 Diff
-→ 查看审查结果
+→ 首次引导（5 步）
+→ 导入体验项目
+→ 配置执行配置（Host + Provider）
+→ 新建任务（目标见 TASK.md）
+→ 生成计划 → 批准计划
+→ 启动任务：Agent 修改代码 → 运行测试 → 生成 Review
+→ 查看 Diff / 测试结果 / Review → 批准或拒绝
 → 查看最终报告
 ```
 
 ## 0. 角色说明
 
-* **Claude Code** 是实际执行者：阅读 `TASK.md`，在项目内修改代码、添加测试、
-  运行测试；
-* **AES Lab** 负责项目级计划、约束（允许/禁止修改文件）、执行证据与审查：
-  建立基线、生成迁移计划、比对 Diff、重新审计并输出报告；
-* **Xiaomi MiMo** 是本体验使用的模型服务，详见
-  [CLAUDE-CODE-MIMO-SETUP.md](CLAUDE-CODE-MIMO-SETUP.md)。
+* **Agent Host** 是实际执行者：阅读任务，在体验项目内修改代码、添加测试；
+* **Model Provider** 提供模型推理；
+* **AES Lab** 负责任务编排：计划、约束（允许/禁止修改文件）、事件、Diff、
+  测试、Review 与报告。Agent 与 Provider 均可替换（Hosts / Providers /
+  执行配置页动态读取注册中心，不绑定任何品牌）。
 
 ## 1. 启动 AES Lab
 
-```text
-aes ui start
-```
+双击 **AES Lab**（安装版快捷方式）或便携目录下的 `aes-lab-launcher.exe`，
+浏览器自动打开 http://127.0.0.1:8766。完成 Session Bootstrap 与 Setup 后
+进入**首次引导**页面（详见 [FIRST-RUN.md](FIRST-RUN.md)）。
 
-浏览器打开 http://127.0.0.1:8766，完成首次 Setup（见
-[FIRST-RUN.md](FIRST-RUN.md)）。
+## 2. 导入体验项目
 
-## 2. 导入示例项目
+在首次引导第 4 步点「**创建体验项目**」，AES 会自动生成并导入示例项目
+（无需源码仓库）。也可以手动导入：项目页 → 导入项目 → 创建体验项目，或粘贴
+本地项目路径。
 
-示例项目位于仓库的 `examples/aes-demo-project`。把它复制到你的体验目录
-（例如 `%USERPROFILE%\AES-Experiences\aes-demo-project`），然后初始化：
+## 3. 配置 Agent 与 Provider（执行配置）
 
-```text
-aes project init <示例项目路径>
-aes project baseline <示例项目路径> --skip-runtime
-```
+1. **Hosts 页**：点「检测」确认可用 Host；
+2. **Providers 页**：选择 Profile（如 Xiaomi MiMo 或自定义 OpenAI-Compatible），
+   填入 Base URL、模型 ID 与 API Key，点「测试连接」；
+3. **执行配置页**：创建 `Host + Provider + 模型` 组合，设置模型请求预算。
 
-`aes project init` 创建 `.aes/project.yaml`；`aes project baseline` 捕获项目
-基线（`--skip-runtime` 跳过需要模型的运行时评估，纯离线）。
+先用 **Deterministic（离线）Provider + Generic Command Host** 即可走通全流程，
+之后再换真实 Agent + 真实模型。Provider 的配置细节见
+[MODEL-PROVIDER-ADAPTER-DEVELOPMENT.md](MODEL-PROVIDER-ADAPTER-DEVELOPMENT.md)。
 
-## 3. 查看示例任务
+## 4. 查看示例任务
 
-打开 [TASK.md](../examples/aes-demo-project/TASK.md) 查看任务描述，确认：
+体验项目内的 `TASK.md` 说明任务：允许修改
+`src/aes_demo/client.py`、`tests/test_client.py`，禁止修改其它文件。
 
-* 任务目标（为 httpx 请求设置连接超时与读取超时）；
-* 允许修改的文件；
-* 禁止修改的文件；
-* 完成标准（测试通过 + 变更说明）。
+## 5. 新建任务并批准计划
 
-## 4. 接入 Claude Code + Xiaomi MiMo
+1. **任务页** → 新建任务：选择体验项目，填写目标
+   （“为 httpx 请求设置显式连接超时与读取超时，补充单元测试并输出变更说明”），
+   选择执行配置；
+2. 点「**生成计划**」：AES 生成计划（文件边界、测试命令、预算、回滚策略）；
+3. 点「**批准计划**」：未批准前禁止执行。
 
-按 [CLAUDE-CODE-MIMO-SETUP.md](CLAUDE-CODE-MIMO-SETUP.md) 完成：
+## 6. 启动任务
 
-```text
-aes tools integrate claude-code --target <示例项目路径> --dry-run
-aes tools approve <plan-id> --reason "审阅通过，开始体验任务"
-aes tools integrate claude-code --target <示例项目路径> --approval-id <批准-id>
-aes tools verify claude-code
-```
+点「**启动任务**」：Agent Host 在隔离工作区执行，AES 实时记录标准化事件
+（HOST / MODEL / POLICY / TEST / DIFF / REVIEW），并监控文件范围与模型请求
+预算——越界或超预算立即终止。
 
-并在项目内配置 MiMo 的 Anthropic 兼容端点（`.claude/settings.local.json`）。
+## 7. 查看 Diff / 测试 / Review
 
-## 5. AES 生成计划
+任务完成后，任务详情页显示：
 
-在体验目录运行：
+* **Changed Files**：变更文件清单（预期只有两个允许修改的文件）；
+* **Diff**：代码差异；
+* **Tests Passed**：pytest 结果；
+* **Review Result**：AES 审查结论（only_allowed_files / tests_passed /
+  no_secret_leak / explicit_timeout），可**批准**或**拒绝**结果。
 
-```text
-aes migrate plan aes-demo-project
-```
+## 8. 查看最终报告
 
-记录输出的 `plan_id`，然后查看阶段与阶段计划：
+任务详情 →「查看报告」，导出 JSON / Markdown 报告（含计划、事件、Diff、
+测试、审查、决策）。
 
-```text
-aes migrate stages <plan-id>
-aes migrate stage-plan <stage-id> --project-root <示例项目路径>
-```
+## 9. 预期结果与成功判断标准
 
-`stage-plan` 输出本次改造的变更集与文件边界（允许修改/禁止修改），这就是
-AES 为项目生成的受控改造计划。计划也会在 Dashboard 的迁移页面可见。
+* Diff 只涉及 `src/aes_demo/client.py` 与 `tests/test_client.py`；
+* 测试通过（pytest exit 0）；
+* Review 结论为通过；
+* 无 Commit / Push / Secret 泄露 / 全局配置污染。
 
-> 说明：AES 迁移计划由标准差距驱动。对于本示例项目，如果审计未发现对应
-> 差距，计划中可能没有可执行阶段；此时任务执行与审查仍可按第 6～10 步完成，
-> AES 的计划/审查能力通过 `migrate plan` 与重新审计展示。
+## 高级：命令行入口（可选）
 
-## 6. 让 Claude Code 执行任务
-
-进入示例项目目录，启动 Claude Code：
+CLI 是高级用户入口，普通用户不需要：
 
 ```text
-cd <示例项目路径>
-claude
-```
-
-在会话中输入：
-
-```text
-请阅读 TASK.md 并完成其中的任务。完成后运行测试并输出变更说明。
-```
-
-Claude Code 会按照 `TASK.md` 与 `CLAUDE.md`（AES 托管块）的约束修改代码。
-也可以无头执行：
-
-```text
-claude -p "请阅读 TASK.md 并完成任务，运行测试，输出变更说明" --model YOUR_MODEL_NAME
-```
-
-## 7. 限定允许修改文件
-
-任务边界（与 `TASK.md` 一致）：
-
-| 范围 | 文件 |
-| --- | --- |
-| 允许修改 | `src/aes_demo/client.py`、`tests/test_client.py` |
-| 可选新增 | `CHANGES.md`（变更说明） |
-| 禁止修改 | `pyproject.toml`、`README.md`、`TASK.md` 及其它所有文件 |
-
-Claude Code 会话中可显式重申：
-
-```text
-只允许修改 src/aes_demo/client.py 与 tests/test_client.py；
-如需输出变更说明，可新增 CHANGES.md；禁止修改其它文件。
-```
-
-## 8. 修改代码与添加测试
-
-预期修改（`src/aes_demo/client.py`）：
-
-```python
-from __future__ import annotations
-
-import httpx
-
-
-DEFAULT_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0)
-
-
-def get_status(url: str) -> int:
-    """Fetch a URL and return its HTTP status code."""
-    response = httpx.get(url, timeout=DEFAULT_TIMEOUT)
-    response.raise_for_status()
-    return response.status_code
-```
-
-预期新增测试（`tests/test_client.py`）：
-
-```python
-def test_get_status_uses_explicit_timeouts(monkeypatch):
-    captured = {}
-
-    def fake_get(url, **kwargs):
-        captured["kwargs"] = kwargs
-        return httpx.Response(200, request=httpx.Request("GET", url))
-
-    monkeypatch.setattr(httpx, "get", fake_get)
-    get_status("https://example.invalid/health")
-
-    timeout = captured["kwargs"]["timeout"]
-    assert timeout.connect == 5.0
-    assert timeout.read == 30.0
-```
-
-测试使用 Mock（`monkeypatch` 替换 `httpx.get`），不发起真实网络请求。
-
-## 9. 运行测试
-
-在示例项目目录运行：
-
-```text
-python -m pytest
-```
-
-预期结果：全部测试通过（基线测试 + 新增超时测试）。测试全部离线，不需要
-API Key，不访问外网。
-
-## 10. 查看 Diff
-
-如果示例项目是 Git 仓库：
-
-```text
-git diff
-```
-
-也可以查看 AES 的计划比对：
-
-```text
-aes migrate compare <plan-id>
-```
-
-预期 Diff：`client.py` 增加 `DEFAULT_TIMEOUT` 并在 `httpx.get` 传入
-`timeout=DEFAULT_TIMEOUT`；`tests/test_client.py` 新增超时断言测试；
-可选新增 `CHANGES.md` 变更说明。
-
-## 11. 查看审查结果
-
-重新审计并比对前后审计：
-
-```text
-aes audit <示例项目路径> --format markdown
-aes audit compare <旧审计-id> <新审计-id>
-```
-
-预期审查结论：
-
-* 任务目标已满足：显式连接超时与读取超时已设置；
-* 测试覆盖已补充且通过；
-* 变更未引入网络依赖、未访问生产服务、未写入密钥；
-* 审计中的 `REVIEW_REQUIRED` 项（如有）逐条说明，不伪装成确定性失败。
-
-## 12. 查看最终报告
-
-```text
-aes migrate report <plan-id> --format markdown
-```
-
-最终报告包含计划、执行证据、测试结果与审查结论，也可在 Dashboard 查看。
-如需将本次经验沉淀到知识库：
-
-```text
-aes experience distill aes-demo-project
+aes ui start              # 启动
+aes ui stop               # 停止
+aes setup run             # 初始化工作区
+aes setup status          # 查看初始化状态
 ```
 
 ## 失败时如何恢复示例项目
 
-* 如果示例项目是独立副本：直接从仓库重新复制一份，重新执行
-  `aes project init` 与 `aes project baseline`；
-* 如果示例项目是 Git 仓库：放弃所有改动并恢复到基线：
-
-```text
-git restore .
-git clean -fd
-```
-
-* 如果 Claude Code 改了禁止修改的文件：按 `TASK.md` 要求恢复，再重跑任务；
-* 测试失败时：查看 `pytest` 输出，确认是否为任务要求的预期行为差异，修复
-  后重跑；不要为了通过测试而删除测试。
+* 重新创建：首次引导 → 创建体验项目（会重新生成）;
+* 独立副本损坏：删除体验项目记录后重新创建；
+* 任务执行失败：查看任务详情中的失败原因（Host 不可用 / Provider 鉴权 /
+  预算不足 / 文件越界），按提示修复后新建任务重试；
+* 测试失败：查看 `pytest` 输出，确认是否为预期行为差异，修复后重跑；不要为
+  了通过测试而删除测试。
 
 ## 相关文档
 
 * [快速开始（中文）](QUICKSTART.zh-CN.md)
+* [首次运行](FIRST-RUN.md)
+* [执行配置](EXECUTION-PROFILES.md)
+* [Agent Host Adapter 开发指南](AGENT-HOST-ADAPTER-DEVELOPMENT.md)
+* [Model Provider Adapter 开发指南](MODEL-PROVIDER-ADAPTER-DEVELOPMENT.md)
 * [Claude Code + Xiaomi MiMo 接入](CLAUDE-CODE-MIMO-SETUP.md)
 * [故障排查](TROUBLESHOOTING.md)
 * [示例项目 README](../examples/aes-demo-project/README.md)

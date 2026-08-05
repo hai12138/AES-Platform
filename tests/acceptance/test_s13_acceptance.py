@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from aes_storage.migrate import HEAD_REVISION
+
 import json
 import shutil
 from pathlib import Path
@@ -81,4 +83,4 @@ def test_release_report_artifacts(tmp_path: Path) -> None:
     assert (artifact / "checksums.json").exists()
     manifest = json.loads((artifact / "release-manifest.json").read_text(encoding="utf-8"))
     assert manifest["version"] == PRODUCT_VERSION
-    assert manifest["migration_range"] == ["0001", "0013"]
+    assert manifest["migration_range"] == ["0001", HEAD_REVISION]

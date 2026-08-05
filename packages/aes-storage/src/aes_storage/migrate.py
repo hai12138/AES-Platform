@@ -15,6 +15,10 @@ from aes_storage.engine import ensure_storage_parent
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
+# Current schema head revision. Bumped by each new stage migration
+# (0014 = S13 E2, 0015 = S13 E3, ...).
+HEAD_REVISION = "0015"
+
 
 def _make_config(url: str) -> Config:
     config = Config()

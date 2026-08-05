@@ -1,0 +1,374 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, type CodeTask, type TaskRun } from "../api/client";
+import { useApi, useToast } from "../lib/hooks";
+import {
+  Badge,
+  Card,
+  ErrorBanner,
+  InfoBanner,
+  Loading,
+  ToastStack,
+} from "../components/ui";
+
+const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "APPROVED", "REJECTED"]);
+
+function RunView({ run }: { run: TaskRun }) {
+  const [expanded, setExpanded] = useState(false);
+  const running = !TERMINAL.has(run.status) && run.status === "RUNNING";
+  const violation = run.policy_violation && Object.keys(run.policy_violation).length > 0;
+
+  return (
+    <Card className="mt-4" title={`运行 ${run.run_id}`}>
+      <dl className="kv">
+        <dt>状态</dt>
+        <dd>
+          <Badge
+            label={run.status}
+            tone={run.status === "COMPLETED" ? "ok" : run.status === "FAILED" || run.status === "CANCELLED" ? "err" : "info"}
+          />
+        </dd>
+        <dt>Host</dt>
+        <dd>{run.host_type || "—"}</dd>
+        <dt>模型</dt>
+        <dd>
+          {run.requested_model || "—"} → {run.reported_model || "—"}
+        </dd>
+        <dt>模型请求</dt>
+        <dd>{run.model_request_count}</dd>
+        <dt>变更文件</dt>
+        <dd className="mono">{(run.diff_summary?.changed_files ?? []).join(", ") || "—"}</dd>
+      </dl>
+
+      {running && <InfoBanner>任务正在执行，事件实时更新中…</InfoBanner>}
+      {violation && (
+        <div className="error-banner">
+          <p>
+            <strong>策略违规：</strong>
+            {String(run.policy_violation.type ?? run.policy_violation.action ?? "")}
+            {run.policy_violation.path ? `（文件：${String(run.policy_violation.path)}）` : ""}
+          </p>
+          <p className="muted" style={{ marginTop: "0.25rem" }}>
+            已终止 Host。可能原因：修改了允许范围之外的文件，或超出模型请求预算。
+            请检查文件范围与执行配置中的预算，然后新建任务重试。
+          </p>
+        </div>
+      )}
+      {run.status === "FAILED" && (
+        <div className="error-banner">
+          <p>
+            <strong>任务执行失败。</strong>
+          </p>
+          <p className="muted" style={{ marginTop: "0.25rem" }}>
+            {typeof run.payload?.error === "string"
+              ? String(run.payload.error)
+              : "Host 未能完成执行。请确认 Agent Host 已安装、Provider 配置有效且可访问，然后重试。"}
+            可尝试：检查 /hosts 与 /providers 的连接测试，或更换执行配置。
+          </p>
+        </div>
+      )}
+
+      <h3 className="section-title">事件</h3>
+      {run.events.length === 0 ? (
+        <p className="muted">暂无事件</p>
+      ) : (
+        <ul className="checks">
+          {run.events.slice(-20).map((event) => (
+            <li key={event.sequence}>
+              <span className="check-name">{event.message}</span>
+              <span className="mono">{event.source}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {run.test_results.length > 0 && (
+        <>
+          <h3 className="section-title">测试</h3>
+          {run.test_results.map((test, index) => (
+            <div key={index} className="finding">
+              <p>
+                {test.command} ·{" "}
+                <Badge
+                  label={test.exit_code === 0 ? `通过 ${test.passed}` : `失败 exit ${test.exit_code}`}
+                  tone={test.exit_code === 0 ? "ok" : "err"}
+                />
+              </p>
+              <button className="btn btn-sm btn-ghost" onClick={() => setExpanded(!expanded)}>
+                {expanded ? "收起测试输出" : "查看测试输出"}
+              </button>
+              {expanded && (
+                <pre className="finding-evidence" style={{ marginTop: "0.5rem" }}>
+                  {test.stdout}
+                  {test.stderr}
+                </pre>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+
+      {run.review && (
+        <>
+          <h3 className="section-title">AES 审查</h3>
+          <p>
+            结论：{" "}
+            <Badge
+              label={run.review.status}
+              tone={run.review.status === "PASS" ? "ok" : run.review.status === "POLICY_VIOLATION" ? "err" : "warn"}
+            />
+          </p>
+          {run.review.checks.map((check, index) => (
+            <p key={index} className="muted">
+              {check.name}: {check.passed ? "通过" : "未通过"} {check.detail && `· ${check.detail}`}
+            </p>
+          ))}
+        </>
+      )}
+
+      {run.diff && (
+        <>
+          <h3 className="section-title">Diff</h3>
+          <button className="btn btn-sm btn-ghost" onClick={() => setExpanded(!expanded)}>
+            {expanded ? "收起 Diff" : "查看 Diff"}
+          </button>
+          {expanded && <pre className="finding-evidence" style={{ maxHeight: 320 }}>{run.diff}</pre>}
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function TaskDetail() {
+  const { taskId = "" } = useParams();
+  const { data, loading, error, reload } = useApi(() => api.e3GetTask(taskId), [taskId]);
+  const xps = useApi(() => api.e3ExecutionProfiles(), []);
+  const { items, push, remove } = useToast();
+  const [busy, setBusy] = useState("");
+  const [xpId, setXpId] = useState("");
+  const [runs, setRuns] = useState<Record<string, TaskRun>>({});
+
+  const task: CodeTask | null = data?.task ?? null;
+
+  // Load full run data once, then poll any still-running runs every 2s.
+  useEffect(() => {
+    if (!task) return;
+    let cancelled = false;
+    void Promise.all(task.runs.map((r) => api.e3GetRun(r.run_id))).then((results) => {
+      if (cancelled) return;
+      setRuns((prev) => {
+        const next = { ...prev };
+        for (const { run } of results) next[run.run_id] = run;
+        return next;
+      });
+    });
+    const interval = window.setInterval(() => {
+      const running = task.runs.filter((r) => r.status === "RUNNING");
+      if (running.length === 0) return;
+      void Promise.all(running.map((r) => api.e3GetRun(r.run_id))).then((results) => {
+        setRuns((prev) => {
+          const next = { ...prev };
+          for (const { run } of results) next[run.run_id] = run;
+          return next;
+        });
+      });
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [task]);
+
+  async function generatePlan() {
+    setBusy("plan");
+    try {
+      await api.e3GeneratePlan(taskId, xpId);
+      push("ok", "计划已生成");
+      reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "生成计划失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function approvePlan() {
+    if (!task?.plan) return;
+    setBusy("approve");
+    try {
+      await api.e3ApprovePlan(taskId, task.plan.plan_id);
+      push("ok", "计划已批准");
+      reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "批准失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function startRun() {
+    setBusy("run");
+    try {
+      await api.e3StartRun(taskId, xpId);
+      push("ok", "任务已启动");
+      reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "启动失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function decide(runId: string, decision: "APPROVED" | "REJECTED") {
+    setBusy(`decide-${runId}`);
+    try {
+      await api.e3Decide(runId, decision, decision === "APPROVED" ? "已批准" : "已拒绝");
+      push("ok", decision === "APPROVED" ? "已批准结果" : "已拒绝结果");
+      reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (loading && !task) return <Loading />;
+  if (error) return <ErrorBanner message={error} />;
+  if (!task) return <ErrorBanner message="任务不存在" />;
+
+  const plan = task.plan;
+
+  return (
+    <div>
+      <h1 className="page-title">{task.title}</h1>
+      <p className="page-subtitle">
+        <Link className="link" to="/tasks">
+          ← 返回任务列表
+        </Link>{" "}
+        · 项目 <span className="mono">{task.project_id}</span>
+      </p>
+
+      <Card title="目标">
+        <p>{task.goal}</p>
+        <dl className="kv">
+          <dt>允许修改</dt>
+          <dd className="mono">{task.files_allowed.join(", ")}</dd>
+          <dt>禁止修改</dt>
+          <dd className="mono">{task.files_forbidden.join(", ")}</dd>
+          <dt>测试命令</dt>
+          <dd className="mono">{task.test_command}</dd>
+        </dl>
+      </Card>
+
+      {!plan && (
+        <div className="field">
+          <label htmlFor="task-xp">执行配置</label>
+          <select id="task-xp" className="select" value={xpId} onChange={(e) => setXpId(e.target.value)}>
+            <option value="">默认（Generic Command Host）</option>
+            {xps.data?.profiles.map((xp) => (
+              <option key={xp.profile_id} value={xp.profile_id}>
+                {xp.name}（{xp.host_type}
+                {xp.provider_type ? ` + ${xp.provider_type}` : ""}）
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {!plan ? (
+        <div className="actions">
+          <button className="btn btn-primary" onClick={() => void generatePlan()} disabled={busy === "plan"}>
+            {busy === "plan" ? "生成中…" : "生成计划"}
+          </button>
+        </div>
+      ) : (
+        <Card title="执行计划">
+          <dl className="kv">
+            <dt>目标</dt>
+            <dd>{plan.goal}</dd>
+            <dt>风险</dt>
+            <dd>{plan.risk_level}</dd>
+            <dt>估算模型请求</dt>
+            <dd>{plan.estimated_model_requests}</dd>
+            <dt>回滚策略</dt>
+            <dd>{plan.rollback_strategy}</dd>
+            <dt>计划状态</dt>
+            <dd>
+              <Badge label={plan.status} tone={plan.status === "APPROVED" ? "ok" : "warn"} />
+            </dd>
+          </dl>
+          <h3 className="section-title">步骤</h3>
+          <ol>
+            {plan.steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ol>
+          <div className="actions">
+            {plan.status !== "APPROVED" ? (
+              <button className="btn btn-primary" onClick={() => void approvePlan()} disabled={busy === "approve"}>
+                {busy === "approve" ? "批准中…" : "批准计划"}
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={() => void startRun()} disabled={busy === "run"}>
+                {busy === "run" ? "启动中…" : "启动任务"}
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      <h2 className="section-title">运行记录</h2>
+      {task.runs.length === 0 ? (
+        <p className="muted">暂无运行。批准计划后即可启动任务。</p>
+      ) : (
+        task.runs.map((runSummary) => {
+          const full = runs[runSummary.run_id];
+          return full ? (
+            <RunView key={runSummary.run_id} run={full} />
+          ) : (
+            <Loading key={runSummary.run_id} text="加载运行记录…" />
+          );
+        })
+      )}
+
+      {task.runs.length > 0 && (
+        <div className="actions mt-4">
+          {task.runs.map((runSummary) => {
+            const run = runs[runSummary.run_id];
+            if (!run) return null;
+            if (run.status === "COMPLETED" || run.status === "APPROVED" || run.status === "REJECTED") {
+              return (
+                <div key={runSummary.run_id} className="actions" style={{ margin: 0 }}>
+                  {run.status !== "APPROVED" && run.status !== "REJECTED" && (
+                    <>
+                      <button className="btn btn-secondary" onClick={() => void decide(run.run_id, "APPROVED")} disabled={busy === `decide-${run.run_id}`}>
+                        批准结果
+                      </button>
+                      <button className="btn btn-ghost" onClick={() => void decide(run.run_id, "REJECTED")} disabled={busy === `decide-${run.run_id}`}>
+                        拒绝结果
+                      </button>
+                    </>
+                  )}
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void api.e3Report(run.run_id, "markdown").then(({ report }) => {
+                        push("ok", "报告已生成（控制台）");
+                        console.log(report);
+                      });
+                    }}
+                  >
+                    查看报告
+                  </button>
+                </div>
+              );
+            }
+            return null;
+          })}
+        </div>
+      )}
+
+      <ToastStack items={items} onRemove={remove} />
+    </div>
+  );
+}

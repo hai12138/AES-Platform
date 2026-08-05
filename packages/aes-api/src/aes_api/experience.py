@@ -29,6 +29,159 @@ REVIEW_DECISIONS = ("APPROVED", "REJECTED")
 # Findings that do not need a human disposition (auto-resolved / exempted).
 _NO_ACTION_STATUSES = {"PASS", "EXEMPTED", "NOT_APPLICABLE"}
 
+# Materialized experience demo project (mirrors examples/aes-demo-project).
+# The demo client intentionally has no explicit timeout so the first Agent
+# Coding task has a real improvement to make.
+_DEMO_PYPROJECT = """[project]
+name = "aes-demo-project"
+version = "0.1.0"
+description = "AES Lab experience demo project: minimal httpx client with an intentional improvement point"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
+"""
+
+_DEMO_INIT = '''"""AES Lab experience demo project."""
+
+__version__ = "0.1.0"
+'''
+
+_DEMO_CLIENT = '''"""Minimal HTTP client used by the AES Lab experience task."""
+
+from __future__ import annotations
+
+import httpx
+
+
+def get_status(url: str) -> int:
+    """Fetch a URL and return its HTTP status code.
+
+    Intentional improvement point: this request does not yet set an explicit
+    timeout. The experience task asks for explicit connect and read timeouts.
+    """
+    response = httpx.get(url)
+    response.raise_for_status()
+    return response.status_code
+'''
+
+_DEMO_TEST = '''"""Baseline tests for the AES demo project (offline, mock-based)."""
+
+from __future__ import annotations
+
+import httpx
+
+from aes_demo.client import get_status
+
+
+def test_get_status_ok_with_mock(monkeypatch) -> None:
+    """The client returns the status code without touching the network."""
+
+    captured: dict[str, object] = {}
+
+    def fake_get(url: str, **kwargs):
+        captured["url"] = url
+        captured["kwargs"] = kwargs
+        return httpx.Response(200, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    assert get_status("https://example.invalid/health") == 200
+    assert captured["url"] == "https://example.invalid/health"
+'''
+
+_DEMO_README = """# AES Demo Project
+
+这是一个用于 AES Lab 体验的最小 Python 项目。它足够小，不访问真实网络，
+不需要 API Key，初始测试全部通过。
+
+## 项目结构
+
+```text
+aes-demo-project/
+├── README.md
+├── TASK.md
+├── pyproject.toml
+├── src/
+│   └── aes_demo/
+│       ├── __init__.py
+│       └── client.py
+└── tests/
+    └── test_client.py
+```
+
+## 第一次 Agent Coding 任务
+
+任务目标见 `TASK.md`：为 HTTP 客户端设置显式超时并补充单元测试。
+
+## 预期结果
+
+- `src/aes_demo/client.py`：`httpx.get` 使用显式 `httpx.Timeout`（connect + read）；
+- `tests/test_client.py`：新增测试，验证超时参数被实际传递；
+- 测试全部通过（`pytest`）。
+
+## 成功判断标准
+
+在 AES Lab 中执行任务后：
+
+1. Diff 只涉及 `src/aes_demo/client.py` 与 `tests/test_client.py`；
+2. 测试通过（pytest exit 0）；
+3. Review 结论为通过。
+"""
+
+_DEMO_TASK = """# 体验任务：为 HTTP 客户端设置显式超时
+
+## 目标
+
+修改示例项目中的 HTTP 客户端，为 `httpx` 请求设置明确的连接超时和读取
+超时，补充对应单元测试，并输出变更说明。
+
+## 允许修改的文件
+
+```text
+src/aes_demo/client.py
+tests/test_client.py
+```
+
+## 禁止修改的文件
+
+```text
+pyproject.toml
+README.md
+TASK.md
+其它任何未列出的文件
+```
+
+## 预期结果
+
+1. `httpx.get(url)` 传入显式 `httpx.Timeout(connect=..., read=...)`；
+2. 新增单元测试验证超时参数被实际传递（使用 Mock，不发起真实网络请求）；
+3. 测试全部通过。
+
+## 成功判断标准
+
+- Diff 只包含两个允许修改的文件；
+- 测试通过（exit 0）；
+- AES Lab Review 结论为通过。
+"""
+
 # File extensions -> human stack label used for the project detail.
 _STACK_HINTS = {
     ".py": "Python",
@@ -438,6 +591,134 @@ class E2Service:
         for audit in self.product.validator.list_audits_with_score():
             total += self._pending_review_for_audit(audit["audit_id"])
         return total
+
+    # --------------------------------------------------------------- onboarding
+
+    ONBOARDING_SETTING_KEY = "experience.onboarding.dismissed"
+
+    def onboarding_status(self) -> dict[str, Any]:
+        """First-run experience: a 5-step guided path so a fresh user never
+        lands on an empty dashboard.
+
+        Steps are computed from live state (registries / provider config /
+        projects / completed task runs). Nothing here is brand-specific.
+        """
+        e3 = self.product.e3  # lazily builds the E3 orchestration
+        settings = {
+            s.get("key"): s.get("value")
+            for s in self.product.product_repository.list_product_settings()
+        }
+        dismissed = settings.get(self.ONBOARDING_SETTING_KEY) == "1"
+        projects = self.list_projects()
+        hosts = e3.list_agent_hosts()
+        profiles = e3.list_execution_profiles()
+        provider_configs = e3.repo.list_provider_configs()
+        tasks = e3.repo.list_tasks()
+        completed_run = False
+        for task in tasks:
+            for run in e3.repo.list_runs(task["task_id"]):
+                if run["status"] == "COMPLETED":
+                    completed_run = True
+                    break
+            if completed_run:
+                break
+
+        steps = [
+            {
+                "key": "env",
+                "label": "环境检测",
+                "description": "检测可用的 Agent Host 与执行环境",
+                "done": True,
+                "action": "检测 Host",
+                "href": "/hosts",
+            },
+            {
+                "key": "agent",
+                "label": "Agent 配置",
+                "description": "选择执行配置（Host + Provider + 模型）",
+                "done": bool(profiles),
+                "action": "配置执行配置",
+                "href": "/execution-profiles",
+            },
+            {
+                "key": "provider",
+                "label": "Provider 配置",
+                "description": "配置模型服务商（Base URL / 模型 / Key 引用）",
+                "done": bool(provider_configs) or not any(
+                    h.get("capabilities", {}).get("provider_selection") for h in hosts
+                ),
+                "action": "配置 Provider",
+                "href": "/providers",
+            },
+            {
+                "key": "project",
+                "label": "导入体验项目",
+                "description": "创建并导入示例项目（无需源码仓库）",
+                "done": bool(projects),
+                "action": "创建体验项目",
+                "href": "/welcome?step=project",
+            },
+            {
+                "key": "task",
+                "label": "执行第一次任务",
+                "description": "生成计划、批准并让 Agent 修改代码、运行测试与审查",
+                "done": completed_run,
+                "action": "执行任务",
+                "href": "/tasks",
+            },
+        ]
+        # First-run means the user has not yet dismissed onboarding AND has not
+        # completed a real code task run.
+        needed = not dismissed and not completed_run
+        return {
+            "needed": needed,
+            "dismissed": dismissed,
+            "steps": steps,
+            "project_count": len(projects),
+            "completed_run": completed_run,
+        }
+
+    def complete_onboarding(self) -> dict[str, Any]:
+        self.product.product_repository.save_product_setting(
+            self.ONBOARDING_SETTING_KEY, "1", source="USER"
+        )
+        return {"status": "ok", "dismissed": True}
+
+    def create_demo_project(self) -> dict[str, Any]:
+        """Materialize the experience demo project into the user data dir and
+        import it. This is what a downloaded user does for the '导入体验项目'
+        step without needing the source repository.
+
+        The demo is generated by AES with a fixed, known file set, so it is
+        imported directly (bypassing the user-path validation that forbids
+        importing AES data directories).
+        """
+        demo_root = self.product.dirs.data / "experience-demo"
+        self._write_demo(demo_root)
+        inspector = InspectorService(self.inspector_repo)
+        result = inspector.inspect(str(demo_root))
+        project_id = result["project_id"]
+        self.inspector_repo.upsert_project(
+            project_id,
+            name=demo_root.name,
+            root_ref=demo_root.name,
+            root_path=str(demo_root),
+        )
+        return self.get_project(project_id)
+
+    def _write_demo(self, root: Path) -> None:
+        files: dict[str, str] = {
+            "pyproject.toml": _DEMO_PYPROJECT,
+            "src/aes_demo/__init__.py": _DEMO_INIT,
+            "src/aes_demo/client.py": _DEMO_CLIENT,
+            "tests/test_client.py": _DEMO_TEST,
+            "README.md": _DEMO_README,
+            "TASK.md": _DEMO_TASK,
+        }
+        for rel, content in files.items():
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
 
     def _project_meta(
         self, record: dict[str, Any]

@@ -9,6 +9,7 @@ import {
   Loading,
   ToastStack,
 } from "../components/ui";
+import { Link } from "react-router-dom";
 
 export function Settings() {
   const { data, loading, error, reload } = useApi(() => api.dashboard(), []);
@@ -104,6 +105,23 @@ export function Settings() {
         </dl>
       </Card>
 
+      <Card title="Agent Host 与 Model Provider">
+        <p className="muted">
+          Agent Host 与 Model Provider 通过通用适配器接入，请在各页面管理：
+        </p>
+        <div className="actions">
+          <Link className="btn btn-secondary" to="/hosts">
+            管理 Agent Hosts
+          </Link>
+          <Link className="btn btn-secondary" to="/providers">
+            管理 Model Providers
+          </Link>
+          <Link className="btn btn-secondary" to="/execution-profiles">
+            执行配置
+          </Link>
+        </div>
+      </Card>
+
       <div className="actions">
         <button className="btn btn-secondary" onClick={() => void copyDiagnostics()}>
           复制诊断信息
@@ -120,8 +138,9 @@ export function Settings() {
       </div>
 
       <InfoBanner className="mt-4">
-        Claude Code 与模型执行闭环将在下一阶段启用。当前 Audit 与 Review 使用本地
-        确定性校验器，不访问网络、不调用付费模型。
+        受控代码任务执行（Agent Host + Model Provider）已通过通用适配器启用，
+        可在“任务 / Hosts / Providers / 执行配置”页面使用。本页的 Audit 与
+        Review 使用本地确定性校验器，不访问网络、不调用付费模型。
       </InfoBanner>
       <ToastStack items={items} onRemove={remove} />
     </div>

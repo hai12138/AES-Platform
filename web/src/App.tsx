@@ -1,6 +1,7 @@
-import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SessionProvider, useSession } from "./session";
+import { api, type OnboardingStatus } from "./api/client";
 import { Dashboard } from "./pages/Dashboard";
 import { Projects } from "./pages/Projects";
 import { ProjectImport } from "./pages/ProjectImport";
@@ -9,6 +10,13 @@ import { Audits } from "./pages/Audits";
 import { AuditDetail } from "./pages/AuditDetail";
 import { Review } from "./pages/Review";
 import { Settings } from "./pages/Settings";
+import { Tasks } from "./pages/Tasks";
+import { TaskDetail } from "./pages/TaskDetail";
+import { Hosts } from "./pages/Hosts";
+import { Providers } from "./pages/Providers";
+import { ExecutionProfiles } from "./pages/ExecutionProfiles";
+import { Welcome } from "./pages/Welcome";
+import { useEffect, useState } from "react";
 
 function Sidebar() {
   return (
@@ -27,6 +35,18 @@ function Sidebar() {
         <NavLink to="/audits" end>
           审计
         </NavLink>
+        <NavLink to="/tasks" end>
+          任务
+        </NavLink>
+        <NavLink to="/hosts" end>
+          Hosts
+        </NavLink>
+        <NavLink to="/providers" end>
+          Providers
+        </NavLink>
+        <NavLink to="/execution-profiles" end>
+          执行配置
+        </NavLink>
         <NavLink to="/settings" end>
           设置与诊断
         </NavLink>
@@ -37,6 +57,25 @@ function Sidebar() {
 
 function Shell() {
   const { state, traceId, retry } = useSession();
+  const location = useLocation();
+  const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
+
+  useEffect(() => {
+    if (state !== "READY") return;
+    let cancelled = false;
+    api
+      .onboardingStatus()
+      .then((result) => {
+        if (!cancelled) setOnboarding(result.onboarding);
+      })
+      .catch(() => {
+        /* onboarding is best-effort; never block the app on it */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state]);
+
   if (state === "UNKNOWN" || state === "BOOTSTRAPPING") {
     return <main className="session-screen">正在初始化本地会话…</main>;
   }
@@ -52,12 +91,22 @@ function Shell() {
       </main>
     );
   }
+
+  // First-run: never land on an empty Dashboard. Redirect the root route to
+  // the 5-step welcome guide until onboarding is dismissed or a task completes.
+  const locallyDismissed =
+    typeof window !== "undefined" && window.localStorage.getItem("aes.onboarding.dismissed") === "1";
+  if (onboarding?.needed && !locallyDismissed && location.pathname === "/") {
+    return <Navigate to="/welcome" replace />;
+  }
+
   return (
     <div className="app-shell">
       <Sidebar />
       <main className="content">
         <div className="content-inner">
           <Routes>
+            <Route path="/welcome" element={<Welcome />} />
             <Route path="/" element={<Dashboard />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/projects/import" element={<ProjectImport />} />
@@ -65,6 +114,11 @@ function Shell() {
             <Route path="/audits" element={<Audits />} />
             <Route path="/audits/:auditId" element={<AuditDetail />} />
             <Route path="/audits/:auditId/review" element={<Review />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/tasks/:taskId" element={<TaskDetail />} />
+            <Route path="/hosts" element={<Hosts />} />
+            <Route path="/providers" element={<Providers />} />
+            <Route path="/execution-profiles" element={<ExecutionProfiles />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>

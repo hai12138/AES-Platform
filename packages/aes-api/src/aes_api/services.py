@@ -86,6 +86,66 @@ class ProductServices:
             signer=self.signer,
             repository=self.product_repository,
         )
+        self._e3 = None
+
+    @property
+    def e3(self):
+        """Lazily built S13 E3 generic orchestration (hosts/providers/tasks)."""
+        if self._e3 is None:
+            from aes_api.e3 import E3Repository, OrchestrationService
+            from aes_api.e3.hosts import (
+                ClaudeCodeAgentHost,
+                CommandAgentHost,
+                FixtureAgentHost,
+            )
+            from aes_api.e3.providers import (
+                DeterministicProvider,
+                OpenAICompatibleProvider,
+                default_provider_profiles,
+            )
+            from aes_api.e3.registries import (
+                AgentHostRegistry,
+                ModelProviderRegistry,
+                ProviderProfileRegistry,
+            )
+            from aes_inspector.storage.repository import InspectorRepository
+
+            repo = E3Repository(self._open())
+            inspector_repo = InspectorRepository(self._open())
+
+            host_registry = AgentHostRegistry()
+            host_registry.register(FixtureAgentHost())
+            host_registry.register(CommandAgentHost())
+            host_registry.register(ClaudeCodeAgentHost())
+
+            provider_registry = ModelProviderRegistry()
+            provider_registry.register(DeterministicProvider())
+            # The orchestration resolves secret references itself before calling
+            # a provider; the adapter resolver is only an env fallback.
+            provider_registry.register(
+                OpenAICompatibleProvider(secret_resolver=lambda ref: "")
+            )
+
+            profile_registry = ProviderProfileRegistry()
+            for profile in default_provider_profiles():
+                profile_registry.register(profile)
+
+            def resolve_project(project_id: str):
+                record = inspector_repo.get_project(project_id)
+                if record is None or not record.get("root_path"):
+                    raise ValueError("project path unavailable")
+                return record["root_path"]
+
+            self._e3 = OrchestrationService(
+                repo=repo,
+                host_registry=host_registry,
+                provider_registry=provider_registry,
+                profile_registry=profile_registry,
+                data_root=self.dirs.data,
+                project_resolver=resolve_project,
+                redactor=self.redactor,
+            )
+        return self._e3
 
     def _open(self):
         if self._storage_handle is None:

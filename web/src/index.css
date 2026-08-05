@@ -152,6 +152,16 @@ body {
   margin: 0 0 var(--space-5);
 }
 
+.welcome-hero {
+  padding: var(--space-5) 0 var(--space-4);
+}
+.welcome-hero .page-title {
+  font-size: var(--fs-xl);
+}
+.welcome-hero .page-subtitle {
+  margin-bottom: 0;
+}
+
 .section-title {
   margin: var(--space-6) 0 var(--space-3);
   font-size: var(--fs-md);

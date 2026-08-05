@@ -21,7 +21,18 @@
    生成会话，完成本地会话初始化；
 4. 进入 **Setup** 页面：创建本地 SQLite 数据库、注册内置 Workflow 与
    Canonical Skill、执行健康检查；
-5. 完成后进入 Dashboard，可以创建/导入项目并运行第一次 Audit。
+5. 完成后进入 **首次引导（First Run Experience）** 页面，按 5 步完成第一次
+   Agent Coding：
+
+   ```text
+   1. 环境检测      —— 检测可用的 Agent Host
+   2. Agent 配置    —— 创建执行配置（Host + Provider + 模型）
+   3. Provider 配置 —— 配置模型服务商（Base URL / 模型 / Key 引用）
+   4. 导入体验项目  —— 一键创建并导入示例项目（无需源码仓库）
+   5. 执行第一次任务 —— 生成计划、批准、Agent 修改代码、测试、Review
+   ```
+
+   每一步都有明确的操作入口；也可点「稍后完成」直接进入首页。
 
 Web 服务只监听 `127.0.0.1`，会话保存在本地内存与本地数据目录，不会发送到
 任何外部服务。

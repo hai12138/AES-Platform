@@ -17,6 +17,7 @@ from aes_api.version import (
     SCHEMA_VERSION,
     WEB_ASSET_VERSION,
 )
+from aes_storage.migrate import HEAD_REVISION
 
 
 def _new_id(prefix: str) -> str:
@@ -110,11 +111,11 @@ class ReleaseBuilder:
             "compatibility_manifest": compatibility,
             "sbom": sbom,
             "third_party_notices": "THIRD_PARTY_NOTICES.md",
-            "migration_range": ["0001", "0013"],
+            "migration_range": ["0001", HEAD_REVISION],
             "release_notes": {
                 "new": ["local product runtime", "web ui", "backup/restore", "update/rollback"],
                 "fixes": [],
-                "schema_changes": ["0013"],
+                "schema_changes": [HEAD_REVISION],
                 "security_changes": [],
                 "compatibility_changes": [],
                 "known_issues": [

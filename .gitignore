@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.pytest-tmp*/
+.pytest-tmp-b/
 .ruff_cache/
 .mypy_cache/
 .coverage

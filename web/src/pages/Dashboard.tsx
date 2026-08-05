@@ -101,9 +101,15 @@ export function Dashboard() {
           </Card>
 
           <div className="actions">
-            <Link className="btn btn-primary" to="/projects/import">
-              导入项目
-            </Link>
+            {data.project_count === 0 ? (
+              <Link className="btn btn-primary" to="/welcome">
+                开始首次引导
+              </Link>
+            ) : (
+              <Link className="btn btn-primary" to="/projects/import">
+                导入项目
+              </Link>
+            )}
             {data.project_count > 0 && (
               <Link className="btn btn-secondary" to="/projects">
                 运行第一次 Audit

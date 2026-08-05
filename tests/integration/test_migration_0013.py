@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aes_storage.backup import BackupManager
 from aes_storage.engine import build_sqlite_url, create_engine
-from aes_storage.migrate import current_revision, downgrade_to_base, upgrade_to_head
+from aes_storage.migrate import HEAD_REVISION, current_revision, downgrade_to_base, upgrade_to_head
 from sqlalchemy import inspect
 
 S13_TABLES = [
@@ -30,7 +30,7 @@ def test_upgrade_creates_all_s13_tables(tmp_path: Path) -> None:
     assert len(S13_TABLES) == 29
     assert inspector.has_table("project_intents"), "S12 tables must remain"
     assert inspector.has_table("mcp_server_versions"), "S11 tables must remain"
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
 
 
 def test_downgrade_to_0012_drops_s13_keeps_s12(tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S13_TABLES + ["storage_metadata", "product_installations"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
     assert inspect(create_engine(url)).has_table("backup_records")
 
 
@@ -66,13 +66,13 @@ def test_migration_backup_before_upgrade(tmp_path: Path) -> None:
     record = manager.create_backup(db_path, label="pre-s13")
     assert manager.verify(record) is True
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
 
 
 def test_0001_to_0013_continuous_upgrade(tmp_path: Path) -> None:
     url = build_sqlite_url(tmp_path / "fresh.sqlite3")
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
     inspector = inspect(create_engine(url))
     for table in ("storage_metadata", "source_definitions", "knowledge_atoms", "experiment_runs",
                   "standard_rules", "search_index_snapshots", "projects", "evaluation_runs",

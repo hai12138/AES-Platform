@@ -54,8 +54,8 @@ stable_release_process: PAUSED
 
 | 方式 | 文件 | 说明 |
 | --- | --- | --- |
-| Installer 安装版 | `AES-Lab-1.0.0-rc.4-E1-win-x64-setup.exe` | 用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载 |
-| Portable 便携版 | `AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip` | 解压即用，不写安装记录，数据保存在便携目录内 |
+| Installer 安装版 | `AES-Lab-1.0.0-rc.4-E3-win-x64-setup.exe` | 用户级安装、自定义数据目录、开始菜单/桌面快捷方式、修复、升级与卸载 |
+| Portable 便携版 | `AES-Lab-1.0.0-rc.4-E3-win-x64-portable.zip` | 解压即用，不写安装记录，数据保存在便携目录内 |
 | 源码开发模式 | 本仓库 | 需要 Python 3.12 与 uv，从源码启动 |
 
 三种方式的完整步骤见 [快速开始（中文）](docs/QUICKSTART.zh-CN.md) 与
@@ -74,13 +74,25 @@ aes ui start
 10～20 分钟完成第一次体验的路径见
 [QUICKSTART.zh-CN.md](docs/QUICKSTART.zh-CN.md)。
 
-## Claude Code + Xiaomi MiMo 接入入口
+## Agent Host + Model Provider 通用架构
 
-* Claude Code 是实际 Host；
-* Xiaomi MiMo 是本次体验使用的模型服务（Anthropic 兼容 API）；
-* AES Lab 负责项目级计划、约束、执行证据与审查流程。
+AES Lab 通过通用注册中心接入任意 Agent Host 与 Model Provider：
 
-完整配置、验证与移除步骤见
+```text
+AgentHostRegistry（Fixture / Generic Command / Claude Code ...）
+ModelProviderRegistry（Deterministic / OpenAI Compatible ...）
+ProviderProfileRegistry（Xiaomi MiMo / Custom OpenAI-Compatible ...）
+```
+
+首次启动提供 **5 步引导**（环境检测 → Agent 配置 → Provider 配置 → 导入体验
+项目 → 执行第一次任务），用户全程在界面完成，不依赖命令行。
+
+* **Claude Code + Xiaomi MiMo** 是第一组真实兼容性组合（真实 Gate 通过）；
+  Xiaomi MiMo 是一个 Provider Profile，不是平台唯一模型；
+* AES Lab 负责任务编排、计划审批、权限约束、过程证据、Diff、测试、审查与报告。
+
+执行配置见 [EXECUTION-PROFILES.md](docs/EXECUTION-PROFILES.md)；
+Claude Code + Xiaomi MiMo 接入见
 [CLAUDE-CODE-MIMO-SETUP.md](docs/CLAUDE-CODE-MIMO-SETUP.md)。
 
 ## 示例项目入口
@@ -126,9 +138,10 @@ aes uninstall --mode REMOVE_APPLICATION_KEEP_DATA --approved   # 卸载（保留
 * **Windows `LIMITED_SUPPORT`**：本版本尚未在全新 Windows 11 独立环境中完成
   安装验收；Install 与 Portable 已在开发机隔离环境及公开下载资产中验证，
   但未在未安装 Python/Node/uv/Docker 的全新独立 Windows 11 机器上验收；
-* Coding Agent Host 目前为 Fixture 级验证（`FIXTURE_VERIFIED_ONLY`），
-  Claude Code + Xiaomi MiMo 的真实模型级验证属于本次体验的内容，尚不构成
-  正式验收结论；
+* 真实 Agent Coding 组合（Claude Code Host + OpenAI Compatible Provider +
+  Xiaomi MiMo Profile，本机 DeepSeek Anthropic 兼容端点）已在开发机通过真实
+  Gate（真实代码修改、测试、Review），但 Clean Windows Gate 仍为
+  `WAIVED_BY_PRODUCT_OWNER`，不构成正式验收结论；
 * `v1.0.0` 发布 Tag 尚未创建；`v1.0.0` 尚未发布，本体验构建不是正式发布；
 * 全量回归为 `WAIVED_BY_PRODUCT_OWNER`，Clean Windows Gate 为
   `WAIVED_BY_PRODUCT_OWNER`——这些状态是豁免记录，不是 PASS。

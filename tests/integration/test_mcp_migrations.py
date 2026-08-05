@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aes_storage.backup import BackupManager
 from aes_storage.engine import build_sqlite_url, create_engine
-from aes_storage.migrate import current_revision, downgrade_to_base, upgrade_to_head
+from aes_storage.migrate import HEAD_REVISION, current_revision, downgrade_to_base, upgrade_to_head
 from sqlalchemy import inspect
 
 S11_MCP_TABLES = [
@@ -59,7 +59,7 @@ def test_upgrade_creates_all_s11_tables(tmp_path: Path) -> None:
     assert len(S11_TABLES) == 32
     assert inspector.has_table("workflow_definitions"), "S10 tables must remain"
     assert inspector.has_table("evaluation_runs"), "S9 tables must remain"
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
 
 
 def test_downgrade_to_0010_drops_s11_keeps_s10(tmp_path: Path) -> None:
@@ -83,7 +83,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S11_TABLES + ["storage_metadata", "workflow_definitions"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
     assert inspect(create_engine(url)).has_table("installed_integrations")
 
 
@@ -95,4 +95,4 @@ def test_migration_backup_before_upgrade(tmp_path: Path) -> None:
     record = manager.create_backup(db_path, label="pre-s11")
     assert manager.verify(record) is True
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION

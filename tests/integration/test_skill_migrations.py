@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aes_storage.backup import BackupManager
 from aes_storage.engine import build_sqlite_url, create_engine
-from aes_storage.migrate import current_revision, downgrade_to_base, upgrade_to_head
+from aes_storage.migrate import HEAD_REVISION, current_revision, downgrade_to_base, upgrade_to_head
 from sqlalchemy import inspect
 
 S10_TABLES = [
@@ -48,7 +48,7 @@ def test_upgrade_creates_s10_tables(tmp_path: Path) -> None:
         assert inspector.has_table(table), f"missing table {table}"
     assert inspector.has_table("evaluation_runs"), "S9 tables must remain"
     assert inspector.has_table("audits"), "S8 tables must remain"
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
 
 
 def test_downgrade_to_0009_keeps_s9_and_drops_s10(tmp_path: Path) -> None:
@@ -72,7 +72,7 @@ def test_downgrade_and_reupgrade_roundtrip(tmp_path: Path) -> None:
     for table in S10_TABLES + ["storage_metadata", "source_definitions"]:
         assert not inspector.has_table(table)
     upgrade_to_head(url)
-    assert current_revision(url) == "0013"
+    assert current_revision(url) == HEAD_REVISION
     assert inspect(create_engine(url)).has_table("skill_artifacts")
 
 

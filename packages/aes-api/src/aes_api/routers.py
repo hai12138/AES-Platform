@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from aes_api.context import AppContext
+from aes_api.e3.orchestration import TaskError
 from aes_api.experience import E2Service, ExperienceError, open_path
 from aes_api.security import ALLOWED_HOSTS, CSRF_COOKIE, SESSION_COOKIE
 from aes_api.version import PRODUCT_VERSION, SCHEMA_VERSION, WEB_ASSET_VERSION
@@ -56,6 +57,10 @@ def register_routers(app: Any, context: AppContext) -> None:
 
     @app.exception_handler(ExperienceError)
     async def experience_error_handler(_request: Request, exc: ExperienceError) -> Any:
+        return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
+
+    @app.exception_handler(TaskError)
+    async def task_error_handler(_request: Request, exc: TaskError) -> Any:
         return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
 
     # ---- local session bootstrap (RC2) ------------------------------------
@@ -192,6 +197,24 @@ def register_routers(app: Any, context: AppContext) -> None:
         return data
 
     app.include_router(dashboard)
+
+    # ---- first-run experience onboarding ----------------------------------
+    experience = APIRouter(prefix="/api/v1/experience", tags=["experience"])
+
+    @experience.get("/onboarding")
+    def experience_onboarding() -> dict[str, Any]:
+        return {"onboarding": e2.onboarding_status()}
+
+    @experience.post("/onboarding/dismiss")
+    def experience_onboarding_dismiss() -> dict[str, Any]:
+        return e2.complete_onboarding()
+
+    @experience.post("/demo-project")
+    def experience_demo_project() -> dict[str, Any]:
+        project = e2.create_demo_project()
+        return {"project": project}
+
+    app.include_router(experience)
 
     # ---- generic registries (list/get) -----------------------------------
     # NOTE: "projects" is intentionally not in this registry — the E2 project
@@ -471,6 +494,122 @@ def register_routers(app: Any, context: AppContext) -> None:
         return {"nodes": [], "edges": []}
 
     app.include_router(evidence)
+
+    # ---- e3: generic hosts / providers / profiles / tasks -----------------
+    e3 = APIRouter(prefix="/api/v1/e3", tags=["e3"])
+
+    @e3.get("/hosts")
+    def e3_hosts_list() -> dict[str, Any]:
+        return {"hosts": services.e3.list_agent_hosts()}
+
+    @e3.get("/hosts/{host_type}")
+    def e3_host_status(host_type: str) -> dict[str, Any]:
+        return {"host": services.e3.host_status(host_type)}
+
+    @e3.post("/hosts/{host_type}/detect")
+    def e3_host_detect(host_type: str) -> dict[str, Any]:
+        return {"host": services.e3.detect_host(host_type)}
+
+    @e3.post("/hosts/{host_type}/test")
+    def e3_host_test(host_type: str) -> dict[str, Any]:
+        return services.e3.test_host(host_type)
+
+    @e3.get("/providers")
+    def e3_providers_list() -> dict[str, Any]:
+        return {"providers": services.e3.list_providers()}
+
+    @e3.get("/profiles")
+    def e3_profiles_list() -> dict[str, Any]:
+        return {"profiles": services.e3.list_profiles()}
+
+    @e3.get("/providers/{provider_type}")
+    def e3_provider_status(provider_type: str) -> dict[str, Any]:
+        return {"provider": services.e3.provider_status(provider_type)}
+
+    @e3.post("/providers/config")
+    def e3_provider_config(payload: dict[str, Any]) -> dict[str, Any]:
+        return {"provider": services.e3.save_provider_config(payload)}
+
+    @e3.post("/providers/{provider_type}/test")
+    def e3_provider_test(provider_type: str) -> dict[str, Any]:
+        return services.e3.test_provider_connection(provider_type)
+
+    @e3.post("/providers/{provider_type}/remove")
+    def e3_provider_remove(provider_type: str) -> dict[str, Any]:
+        return services.e3.remove_provider_config(provider_type)
+
+    @e3.get("/execution-profiles")
+    def e3_profiles_execution() -> dict[str, Any]:
+        return {"profiles": services.e3.list_execution_profiles()}
+
+    @e3.post("/execution-profiles")
+    def e3_profiles_execution_create(payload: dict[str, Any]) -> dict[str, Any]:
+        return {"profile": services.e3.create_execution_profile(payload)}
+
+    @e3.get("/tasks")
+    def e3_tasks_list(project_id: str = "") -> dict[str, Any]:
+        return {"tasks": services.e3.list_tasks(project_id)}
+
+    @e3.post("/tasks")
+    def e3_tasks_create(payload: dict[str, Any]) -> dict[str, Any]:
+        task = services.e3.create_task(
+            str(payload.get("project_id", "")),
+            str(payload.get("title", "")),
+            str(payload.get("goal", "")),
+        )
+        return {"task": task}
+
+    @e3.get("/tasks/{task_id}")
+    def e3_task_get(task_id: str) -> dict[str, Any]:
+        return {"task": services.e3.get_task(task_id)}
+
+    @e3.post("/tasks/{task_id}/plan")
+    def e3_task_plan(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"plan": services.e3.generate_plan(task_id, str(payload.get("execution_profile_id", "")))}
+
+    @e3.post("/tasks/{task_id}/plan/{plan_id}/approve")
+    def e3_task_plan_approve(task_id: str, plan_id: str) -> dict[str, Any]:
+        return {"plan": services.e3.approve_plan(task_id, plan_id)}
+
+    @e3.post("/tasks/{task_id}/run")
+    def e3_task_run(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "run": services.e3.start_run(
+                task_id,
+                str(payload.get("execution_profile_id", "")),
+                host_kind=str(payload.get("host_kind", "command")),
+            )
+        }
+
+    @e3.get("/tasks/{task_id}/runs")
+    def e3_task_runs(task_id: str) -> dict[str, Any]:
+        return {"runs": services.e3.repo.list_runs(task_id)}
+
+    @e3.get("/runs/{run_id}")
+    def e3_run_get(run_id: str) -> dict[str, Any]:
+        return {"run": services.e3.get_run(run_id)}
+
+    @e3.post("/runs/{run_id}/cancel")
+    def e3_run_cancel(run_id: str) -> dict[str, Any]:
+        return {"run": services.e3.cancel_run(run_id)}
+
+    @e3.post("/runs/{run_id}/decide")
+    def e3_run_decide(run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "run": services.e3.decide(
+                run_id, str(payload.get("decision", "")), str(payload.get("note", ""))
+            )
+        }
+
+    @e3.post("/runs/{run_id}/restore")
+    def e3_run_restore(run_id: str) -> dict[str, Any]:
+        return services.e3.restore_baseline(run_id)
+
+    @e3.get("/runs/{run_id}/report")
+    def e3_run_report(run_id: str, format: str = "json") -> dict[str, Any]:
+        return {"report": services.e3.export_report(run_id, format)}
+
+    app.include_router(e3)
 
     # ---- error mapping ----------------------------------------------------
     @app.exception_handler(Exception)

@@ -323,12 +323,40 @@ aes system support-bundle --target <输出目录>
 * **检查命令**：
 
 ```powershell
-Get-FileHash .\AES-Lab-1.0.0-rc.4-E1-win-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\AES-Lab-1.0.0-rc.4-E3-win-x64-portable.zip -Algorithm SHA256
 ```
 
 * **解决步骤**：不要安装/解压；重新从 Actions Artifact 下载并再次校验；
   若仍不一致，停止使用并报告。
 * **需要提供的日志**：期望值与实际值（不包含密钥）。
+
+## 22. 任务执行失败（Agent Host / Provider / 预算 / 越界）
+
+* **现象**：任务状态为 `FAILED` 或 `POLICY_VIOLATION`，或执行中终止。
+* **可能原因**：
+  * Agent Host 未安装或不可用（Hosts 页「检测」失败）；
+  * Provider 未配置或鉴权失败（Providers 页「测试连接」失败）；
+  * 模型请求预算过小，任务在预算内未完成；
+  * Agent 修改了允许范围之外的文件（文件越界）。
+* **检查**：任务详情页的失败/违规提示会说明原因（策略违规类型、文件路径、
+  或失败信息）；Hosts / Providers 页可做连接测试。
+* **解决步骤**：按提示修复后新建任务重试；文件越界时检查
+  `TASK.md` 允许范围与执行配置中的文件边界；预算不足时在「执行配置」中调高
+  `max_model_requests`（默认 20）。
+* **需要提供的日志**：任务详情中的失败提示、事件列表与 `backend.log`。
+
+## 23. Agent 权限分类不可用（Classifier unavailable）
+
+* **现象**：真实 Agent Host（如 Claude Code）执行时提示分类/权限判断不可用，
+  导致任务无法自动继续。
+* **说明**：AES 的任务流程本身不依赖外部分类器；此现象来自 Agent Host 自身
+  的权限决策服务暂时不可用。
+* **AES 的处理**：AES 会把运行标记为失败并给出明确提示，不会卡死整个流程；
+  你可以更换执行配置（例如换一个 Provider 或 Host）、稍后重试，或先在
+  Hosts / Providers 页确认连接正常。
+* **避免阻塞**：优先使用允许显式授权/非自动模式的 Host 配置；任务运行失败
+  不会影响 AES 其它页面与后续任务。
+* **需要提供的日志**：任务详情失败提示与 `backend.log`。
 
 ## 相关文档
 

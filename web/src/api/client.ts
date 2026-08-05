@@ -26,6 +26,23 @@ export interface SetupStatus {
   health: string;
 }
 
+export interface OnboardingStep {
+  key: string;
+  label: string;
+  description: string;
+  done: boolean;
+  action: string;
+  href: string;
+}
+
+export interface OnboardingStatus {
+  needed: boolean;
+  dismissed: boolean;
+  steps: OnboardingStep[];
+  project_count: number;
+  completed_run: boolean;
+}
+
 export interface DashboardData {
   service_status: string;
   product_version: string;
@@ -156,6 +173,148 @@ export interface Review {
   total_requires_action: number;
 }
 
+// ---- E3: generic agent hosts / model providers / code tasks --------------
+
+export interface HostStatus {
+  host_id: string;
+  host_type: string;
+  installed: boolean;
+  executable_path: string;
+  version: string;
+  available: boolean;
+  authentication_status: string;
+  project_config_status: string;
+  last_check: string | null;
+  configured: boolean;
+  capabilities?: Record<string, boolean>;
+}
+
+export interface ProviderStatus {
+  provider: string;
+  provider_type: string;
+  profile_id: string;
+  base_url: string;
+  model: string;
+  secret_ref: string;
+  request_timeout: number;
+  status: string;
+  configured: boolean;
+}
+
+export interface ProviderProfile {
+  profile_id: string;
+  adapter_type: string;
+  display_name: string;
+  default_base_url: string;
+  supported_models: string[];
+}
+
+export interface ExecutionProfile {
+  profile_id: string;
+  name: string;
+  host_type: string;
+  provider_type: string;
+  provider_profile: string;
+  model: string;
+  provider_control_mode: string;
+  max_model_requests: number;
+  allow_paid_overage: boolean;
+}
+
+export interface ProviderTestResult {
+  success: boolean;
+  provider: string;
+  requested_model: string;
+  reported_model: string;
+  base_url_host: string;
+  latency_ms: number;
+  request_id: string;
+  error_category: string;
+  error: string;
+  identity_verified?: boolean;
+}
+
+export interface TaskPlan {
+  plan_id: string;
+  task_id: string;
+  goal: string;
+  assumptions: string[];
+  steps: string[];
+  files_allowed: string[];
+  files_forbidden: string[];
+  test_command: string;
+  risk_level: string;
+  estimated_model_requests: number;
+  rollback_strategy: string;
+  status: string;
+}
+
+export interface CodeTask {
+  task_id: string;
+  project_id: string;
+  title: string;
+  goal: string;
+  status: string;
+  files_allowed: string[];
+  files_forbidden: string[];
+  test_command: string;
+  plan: TaskPlan | null;
+  created_at?: string;
+  runs: Array<{ run_id: string; status: string; started_at: string }>;
+}
+
+export interface TaskEvent {
+  sequence: number;
+  event_type: string;
+  category: string;
+  phase: string;
+  status: string;
+  message: string;
+  source: string;
+  timestamp: string;
+}
+
+export interface TaskTestResult {
+  command: string;
+  exit_code: number | null;
+  passed: number;
+  failed: number;
+  skipped: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface TaskReview {
+  status: string;
+  checks: Array<{ name: string; passed: boolean; detail: string }>;
+  detail: string;
+}
+
+export interface TaskRun {
+  run_id: string;
+  task_id: string;
+  plan_id: string;
+  status: string;
+  project_path: string;
+  baseline_commit: string;
+  host_type: string;
+  provider_type: string;
+  provider_profile: string;
+  requested_model: string;
+  reported_model: string;
+  model_request_count: number;
+  policy_violation: Record<string, unknown>;
+  diff_summary: { changed_files?: string[]; baseline_commit?: string };
+  payload?: Record<string, unknown>;
+  started_at: string | null;
+  completed_at: string | null;
+  events: TaskEvent[];
+  test_results: TaskTestResult[];
+  review: TaskReview | null;
+  decisions: Array<{ decision: string; note: string; decided_at: string }>;
+  diff: string;
+}
+
 const API_BASE = "/api/v1";
 
 function csrfToken(): string {
@@ -220,6 +379,16 @@ export const api = {
   setupRun: () =>
     request<Record<string, unknown>>("/setup/run", { method: "POST", body: "{}" }),
 
+  // ---- First-run experience onboarding -----------------------------------
+  onboardingStatus: () => request<{ onboarding: OnboardingStatus }>("/experience/onboarding"),
+  dismissOnboarding: () =>
+    request<{ status: string; dismissed: boolean }>("/experience/onboarding/dismiss", {
+      method: "POST",
+      body: "{}",
+    }),
+  createDemoProject: () =>
+    request<{ project: Project }>("/experience/demo-project", { method: "POST", body: "{}" }),
+
   // ---- E2: dashboard / projects / audits / review ------------------------
   dashboard: () => request<DashboardData>("/dashboard"),
 
@@ -252,6 +421,88 @@ export const api = {
       method: "POST",
       body: "{}",
     }),
+
+  // ---- E3: generic hosts / providers / profiles / tasks ------------------
+  e3Hosts: () => request<{ hosts: Array<{ host_type: string; capabilities: Record<string, boolean> }> }>("/e3/hosts"),
+  e3HostStatus: (hostType: string) => request<{ host: HostStatus & { host_type: string; configured: boolean } }>(`/e3/hosts/${encodeURIComponent(hostType)}`),
+  e3HostDetect: (hostType: string) =>
+    request<{ host: { host_type: string; detected: boolean; version: string; capabilities: Record<string, boolean> } }>(
+      `/e3/hosts/${encodeURIComponent(hostType)}/detect`,
+      { method: "POST", body: "{}" },
+    ),
+  e3HostTest: (hostType: string) =>
+    request<{ host_type: string; success: boolean; version: string }>(
+      `/e3/hosts/${encodeURIComponent(hostType)}/test`,
+      { method: "POST", body: "{}" },
+    ),
+  e3Providers: () => request<{ providers: Array<{ provider_type: string; capabilities: Record<string, boolean> }> }>("/e3/providers"),
+  e3Profiles: () => request<{ profiles: Array<{ profile_id: string; adapter_type: string; display_name: string; default_base_url: string }> }>("/e3/profiles"),
+  e3ProviderStatus: (providerType: string) =>
+    request<{ provider: ProviderStatus & { provider_type: string; configured: boolean } }>(`/e3/providers/${encodeURIComponent(providerType)}`),
+  e3ProviderConfig: (payload: {
+    provider_type?: string;
+    profile_id?: string;
+    base_url: string;
+    model: string;
+    api_key?: string;
+    use_env_key?: boolean;
+    request_timeout?: number;
+  }) => request<{ provider: ProviderStatus }>("/e3/providers/config", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+  e3ProviderTest: (providerType = "openai-compatible") =>
+    request<ProviderTestResult>(`/e3/providers/${encodeURIComponent(providerType)}/test`, { method: "POST", body: "{}" }),
+  e3ProviderRemove: (providerType: string) =>
+    request<{ provider_type: string; removed: boolean }>(`/e3/providers/${encodeURIComponent(providerType)}/remove`, { method: "POST", body: "{}" }),
+  e3ExecutionProfiles: () => request<{ profiles: ExecutionProfile[] }>("/e3/execution-profiles"),
+  e3CreateExecutionProfile: (payload: {
+    name: string;
+    host_type: string;
+    provider_type?: string;
+    provider_profile?: string;
+    model?: string;
+    max_model_requests?: number;
+    allow_paid_overage?: boolean;
+  }) => request<{ profile: ExecutionProfile }>("/e3/execution-profiles", { method: "POST", body: JSON.stringify(payload) }),
+
+  e3ListTasks: (projectId = "") =>
+    request<{ tasks: CodeTask[] }>(`/e3/tasks${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
+  e3CreateTask: (payload: {
+    project_id: string;
+    title: string;
+    goal: string;
+  }) => request<{ task: CodeTask }>("/e3/tasks", { method: "POST", body: JSON.stringify(payload) }),
+  e3GetTask: (taskId: string) =>
+    request<{ task: CodeTask }>(`/e3/tasks/${encodeURIComponent(taskId)}`),
+  e3GeneratePlan: (taskId: string, executionProfileId = "") =>
+    request<{ plan: TaskPlan }>(`/e3/tasks/${encodeURIComponent(taskId)}/plan`, {
+      method: "POST",
+      body: JSON.stringify({ execution_profile_id: executionProfileId }),
+    }),
+  e3ApprovePlan: (taskId: string, planId: string) =>
+    request<{ plan: TaskPlan }>(
+      `/e3/tasks/${encodeURIComponent(taskId)}/plan/${encodeURIComponent(planId)}/approve`,
+      { method: "POST", body: "{}" },
+    ),
+  e3StartRun: (taskId: string, executionProfileId = "", hostKind = "command") =>
+    request<{ run: TaskRun }>(`/e3/tasks/${encodeURIComponent(taskId)}/run`, {
+      method: "POST",
+      body: JSON.stringify({ execution_profile_id: executionProfileId, host_kind: hostKind }),
+    }),
+  e3GetRun: (runId: string) =>
+    request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}`),
+  e3CancelRun: (runId: string) =>
+    request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: "{}" }),
+  e3Decide: (runId: string, decision: string, note: string) =>
+    request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}/decide`, {
+      method: "POST",
+      body: JSON.stringify({ decision, note }),
+    }),
+  e3Restore: (runId: string) =>
+    request<{ restored: boolean }>(`/e3/runs/${encodeURIComponent(runId)}/restore`, { method: "POST", body: "{}" }),
+  e3Report: (runId: string, format = "json") =>
+    request<{ report: Record<string, unknown> }>(`/e3/runs/${encodeURIComponent(runId)}/report?format=${format}`),
 
   listAudits: (projectId = "") =>
     request<{ audits: AuditSummary[] }>(

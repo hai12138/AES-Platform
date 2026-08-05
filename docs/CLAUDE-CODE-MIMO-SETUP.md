@@ -20,15 +20,29 @@ AES Lab        = 项目级计划、约束、执行证据与审查流程
 
 ## 真实支持能力说明（重要）
 
-* AES Lab 对 Claude Code 的集成（检测、计划、批准、安装、验证、卸载）由
-  `aes tools` 命令真实实现，见 [Claude Code 集成](integrations/claude-code.md)；
-* AES Lab **不内置** Xiaomi MiMo 提供方配置：当前代码库中没有 MiMo 专用
-  配置字段。MiMo 通过 Claude Code 官方支持的环境变量
-  `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` 接入；
-* Claude Code 集成状态为 `FIXTURE_VERIFIED_ONLY`：真实 Claude Code 会话与
-  MiMo 模型级验证属于本次体验的内容，尚不构成正式验收结论；
+* AES Lab 通过通用 **Agent Host / Model Provider 架构**真实执行 Claude Code
+  任务（`claude -p`）：Hosts 页检测 → Providers 页配置 → 执行配置页组合 →
+  任务页执行。真实组合 Gate 已在开发机通过（真实代码修改、测试、Review），
+  Claude Code 不是唯一 Host、Xiaomi MiMo 不是唯一 Provider；
+* Claude Code 通过 Anthropic 兼容环境变量
+  `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` 接入
+  Provider；AES 解析 Provider 配置后注入，Key 仅存会话内存；
 * 本页不要求修改你的全局 Claude Code 配置（`~/.claude/settings.json`），
-  全部使用项目级配置。
+  全部使用项目级配置或 AES 注入。
+
+## 推荐方式：通过 AES 执行配置（无需手动改配置）
+
+1. 在 **Providers 页**：选择 Profile（`xiaomi-mimo` 或自定义
+   OpenAI-Compatible），填入 Base URL、模型 ID 与 API Key，点「测试连接」；
+2. 在 **执行配置页**：创建 `Host=Claude Code + Provider + 模型` 组合，
+   设置模型请求预算（默认 20）；
+3. 在 **任务页**：导入体验项目 → 新建任务 → 生成并批准计划 → 启动任务，
+   AES 自动以 `claude -p` 执行并收集事件 / Diff / 测试 / Review。
+
+> Xiaomi MiMo 是一个 **Provider Profile**（openai-compatible adapter），
+> 不是平台唯一模型。同机制可接入任意 OpenAI-compatible 服务。
+
+## 手动接入（可选，高级）
 
 ## 前提条件
 
