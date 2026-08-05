@@ -20,6 +20,8 @@ def _broken_links(root: Path) -> list[tuple[Path, str]]:
             or "dist" in path.parts
             or "build" in path.parts
             or ".tools" in path.parts
+            or any(part.startswith(".pytest-tmp") or part.startswith(".reliable-gp")
+                   for part in path.parts)
         ):
             continue
         text = path.read_text(encoding="utf-8")

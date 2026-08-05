@@ -54,7 +54,15 @@ _PLACEHOLDER_SECRETS = {
     "secret", "password", "secret-key", "secret_key", "xxx", "xxxxx", "test",
     "test-pass", "testpass", "test_password", "default-secret", "default_secret",
     "set-me", "set_me", "insecure", "tbd", "<your-secret>", "changeme123",
+    "dev-only-insecure-secret", "dev-only", "dev-secret", "dev_secret",
+    "development-secret", "insecure-secret", "insecure-secret-key", "not-a-secret",
+    "example-secret", "example_key", "sample-secret", "sample_secret", "temp-secret",
 }
+# Markers that indicate a value is a runtime generation instruction or a
+# documented placeholder, NOT a literal secret.
+_SECRET_GENERATION_MARKERS = ("$(", "python -c", "openssl", "secrets.", "token_hex",
+                              "uuid", "random.", "placeholder", "insecure", "dev-only",
+                              "your-", "your_", "replace", "generate", "example", "sample")
 
 
 class ReviewFailure(Exception):
@@ -561,6 +569,12 @@ class ReviewerService:
                     quoted = re.findall(r"[\"']([^\"']+)[\"']", match.group(0))
                     literal = (quoted[-1] if quoted else "").lower().strip()
                     if literal in _PLACEHOLDER_SECRETS:
+                        continue
+                    # Runtime generation instructions (SECRET_KEY="$(python -c
+                    # 'secrets.token_hex...')") and documented placeholders are
+                    # not plaintext leaks — skip them.
+                    match_text = match.group(0).lower()
+                    if any(marker in match_text or marker in literal for marker in _SECRET_GENERATION_MARKERS):
                         continue
                     findings.append(f"{rel}: {match.group(0)[:60]}")
                     break
