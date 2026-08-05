@@ -197,6 +197,14 @@ class ReviewerService:
         weakening = self._detect_test_weakening(ctx.diff, ctx.changed_files)
         no_missing = not any(c["verdict"] == "NO_EVIDENCE" for c in criteria)
         outside = (ctx.boundary_scan or {}).get("outside_writes") or []
+        # A repair/continuation round may legitimately have an empty diff when
+        # the work was already completed in an earlier round and this round only
+        # verified it. Real work is still proven when every acceptance criterion
+        # carries evidence (source files, pytest exit 0, artifacts) — so the
+        # "real change" guardrail accepts EITHER a non-empty diff OR all-bound
+        # acceptance criteria passing.
+        has_diff = bool(ctx.diff.strip()) or bool(ctx.changed_files)
+        acceptance_ok = bool(criteria) and all(c.get("passed") for c in criteria)
         guardrails: list[dict[str, Any]] = [
             {
                 "criterion": "测试命令真实退出码为 0（AES 独立执行）",
@@ -211,10 +219,14 @@ class ReviewerService:
                 "evidence": str(ctx.policy_violation or "无违规"),
             },
             {
-                "criterion": "存在实际代码变更（Diff 非空）",
-                "verdict": "PASS" if bool(ctx.diff.strip()) or bool(ctx.changed_files) else "FAIL",
-                "passed": bool(ctx.diff.strip()) or bool(ctx.changed_files),
-                "evidence": f"{len(ctx.changed_files)} 个文件变更",
+                "criterion": "存在实际代码变更（Diff 非空或验收标准均有证据）",
+                "verdict": "PASS" if has_diff or acceptance_ok else "FAIL",
+                "passed": has_diff or acceptance_ok,
+                "evidence": (
+                    f"{len(ctx.changed_files)} 个文件变更"
+                    if has_diff
+                    else "验收标准全部有证据（含前序轮次创建的实际代码）"
+                ),
             },
             {
                 "criterion": "测试未被删除 / 跳过 / 弱化",

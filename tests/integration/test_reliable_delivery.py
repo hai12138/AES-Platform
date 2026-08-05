@@ -568,6 +568,38 @@ def test_reviewer_plaintext_secret_detected(tmp_path: Path) -> None:
     assert check["passed"] is True
 
 
+def test_reviewer_empty_diff_but_all_acceptance_pass(tmp_path: Path) -> None:
+    """A repair/continuation round may have an empty diff when the work was
+    completed in an earlier round: if every acceptance criterion has evidence,
+    the real-change guardrail must NOT block completion."""
+    (tmp_path / "src" / "app").mkdir(parents=True)
+    (tmp_path / "src" / "app" / "main.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/health')\ndef h():\n    return {'ok': 1}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "tests").mkdir(parents=True)
+    (tmp_path / "tests" / "test_smoke.py").write_text(
+        "def test_pass():\n    assert 1 == 1\n", encoding="utf-8"
+    )
+    acceptance = [
+        {"criterion": "pytest 全部通过", "required_command": "python -m pytest tests -q",
+         "review_rule": "test_exit_zero"},
+        {"criterion": "应用入口存在", "required_artifact": "src/app/main.py",
+         "review_rule": "artifact_exists"},
+    ]
+    result = _reviewer().review(
+        goal="x", acceptance_criteria=acceptance,
+        diff="", changed_files=[],  # empty diff: verification-only round
+        test_exit_code=None, test_command="python -m pytest tests -q",
+        working_directory=str(tmp_path),
+        test_results=[{"command": "python -m pytest tests -q", "exit_code": 0,
+                       "passed": 1, "failed": 0, "skipped": 0, "kind": "primary"}],
+    )
+    assert result["status"] == "PASS"
+    change = next(c for c in result["criteria"] if "实际代码变更" in c["criterion"])
+    assert change["passed"] is True
+
+
 def test_reviewer_boundary_scan_blocks_completion(tmp_path: Path) -> None:
     result = _reviewer().review(
         goal="x",
