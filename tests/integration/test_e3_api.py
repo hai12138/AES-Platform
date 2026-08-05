@@ -66,7 +66,8 @@ def _wait_run(client, run_id: str, timeout: int = 90) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         run = client.get(f"/api/v1/e3/runs/{run_id}").json()["run"]
-        if run["status"] in ("COMPLETED", "FAILED", "CANCELLED", "POLICY_VIOLATION", "REVIEW_REQUIRED", "APPROVED", "REJECTED"):
+        if run["status"] in ("COMPLETED", "FAILED", "CANCELLED", "POLICY_VIOLATION",
+                             "BUDGET_EXHAUSTED", "REVIEW_FAILED", "APPROVED", "REJECTED"):
             return run
         time.sleep(1)
     raise AssertionError("run did not finish in time")

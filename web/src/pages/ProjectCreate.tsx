@@ -213,6 +213,28 @@ export function ProjectCreate() {
             </ol>
           </Section>
 
+          <Section title="里程碑">
+            <ol>
+              {(arch.milestones ?? []).map((milestone, index) => (
+                <li key={index}>{milestone}</li>
+              ))}
+            </ol>
+          </Section>
+
+          <Section title="验收标准（逐项可验证）">
+            <ul className="checks">
+              {(arch.acceptance_criteria ?? []).map((criterion) => (
+                <li key={criterion}>
+                  <span className="check-name">✓ {criterion}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="hint">
+              批准后 AES 创建受控任务并调度真实 Coding Agent 在指定目录创建全部文件；
+              AES 只创建 .aes 控制文件，不直接写业务代码。
+            </p>
+          </Section>
+
           <Section title="风险与待确认项">
             <ul className="checks">
               {arch.risks.map((risk) => (

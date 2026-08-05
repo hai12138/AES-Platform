@@ -36,6 +36,7 @@ from aes_api.e3.events import (
 )
 from aes_api.e3.policy import ExecutionPolicy, PolicyEngine
 from aes_api.e3.providers import env_secret_resolver
+from aes_api.e3.reviewer import ReviewerService
 from aes_api.e3.registries import AgentHostRegistry, ModelProviderRegistry, ProviderProfileRegistry
 from aes_api.e3.repository import E3Repository
 
@@ -88,10 +89,14 @@ def git_baseline(root: Path) -> str:
 
 
 def git_diff(root: Path, baseline: str) -> str:
+    # intent-to-add so freshly created (untracked) files appear in the diff —
+    # a new-project Coding Agent creates files that were not in the baseline.
+    _git(root, "add", "-N", "-A")
     return _git(root, "diff", baseline, "--").stdout
 
 
 def git_diff_names(root: Path, baseline: str) -> list[str]:
+    _git(root, "add", "-N", "-A")
     return [line.strip() for line in _git(root, "diff", "--name-only", baseline).stdout.splitlines() if line.strip()]
 
 
@@ -150,6 +155,7 @@ class OrchestrationService:
         self.project_resolver = project_resolver
         self.redactor = redactor
         self.policy_engine = PolicyEngine()
+        self.reviewer = ReviewerService()
         self.session_keys: dict[str, str] = {}
         self._active_runs: dict[str, dict[str, Any]] = {}
 
@@ -301,6 +307,8 @@ class OrchestrationService:
         files_allowed: list[str] | None = None,
         files_forbidden: list[str] | None = None,
         test_command: str = "",
+        acceptance_criteria: list[str] | None = None,
+        max_rounds: int = 3,
     ) -> dict[str, Any]:
         if not project_id or not title or not goal:
             raise TaskError("TASK_INCOMPLETE", "项目、标题与目标必填")
@@ -313,6 +321,8 @@ class OrchestrationService:
             "files_allowed": files_allowed or DEFAULT_ALLOWED_FILES,
             "files_forbidden": files_forbidden or DEFAULT_FORBIDDEN_FILES,
             "test_command": test_command or "pytest tests -q",
+            "acceptance_criteria": acceptance_criteria or [],
+            "max_rounds": int(max_rounds or 3),
         }
         self.repo.create_task(task)
         return self.get_task(task["task_id"])
@@ -352,6 +362,9 @@ class OrchestrationService:
     def list_tasks(self, project_id: str = "") -> list[dict[str, Any]]:
         return self.repo.list_tasks(project_id)
 
+    def _task_rounds(self, task_id: str) -> int:
+        return len(self.repo.list_runs(task_id))
+
     def generate_plan(self, task_id: str, execution_profile_id: str = "") -> dict[str, Any]:
         task = self.repo.get_task(task_id)
         if task is None:
@@ -362,18 +375,42 @@ class OrchestrationService:
         files_allowed = task.get("files_allowed") or DEFAULT_ALLOWED_FILES
         files_forbidden = task.get("files_forbidden") or DEFAULT_FORBIDDEN_FILES
         test_command = task.get("test_command") or "pytest tests -q"
+        acceptance = task.get("acceptance_criteria") or []
+        max_rounds = int(task.get("max_rounds") or 3)
+        # New-project creation (whole tree) executes in place in the approved
+        # directory; normal tasks run in an isolated fixture copy.
+        execution_mode = "in_place" if "**" in files_allowed else "fixture"
         plan = {
             "plan_id": f"plan-{task_id}",
             "task_id": task_id,
             "goal": task["goal"],
-            "assumptions": ["任务在专用 Fixture 工作区执行", "只修改允许文件，越界立即终止", "测试离线运行"],
-            "steps": ["复制项目到专用工作区并建立 baseline", "启动 Agent Host 执行", "监控文件范围与模型预算", "生成 Diff 并运行测试", "AES 结果审查"],
+            "assumptions": [
+                "任务在受控目录执行" if execution_mode == "in_place" else "任务在专用 Fixture 工作区执行",
+                "只修改允许文件，越界立即终止",
+                "测试离线运行",
+            ],
+            "steps": [
+                "建立 baseline 并启动 Agent Host 执行",
+                "实时监控文件范围、命令与模型预算",
+                "生成 Diff 并运行客观测试",
+                "独立 Reviewer 基于证据审查验收标准",
+                "未通过则自动生成下一轮修复任务",
+            ],
             "files_allowed": files_allowed,
             "files_forbidden": files_forbidden,
             "test_command": test_command,
             "risk_level": "MEDIUM",
             "estimated_model_requests": max_requests,
             "rollback_strategy": "git reset --hard baseline",
+            "policy": {
+                "acceptance_criteria": acceptance,
+                "max_rounds": max_rounds,
+                "execution_mode": execution_mode,
+                "allow_git_commit": False,
+                "allow_git_push": False,
+                "allow_global_config_change": False,
+                "allow_network": False,
+            },
             "status": "DRAFT",
         }
         self.repo.save_plan(plan)
@@ -392,7 +429,16 @@ class OrchestrationService:
 
     # ----------------------------------------------------------------- run
 
+    # ------------------------------------------------------------- supervisor
+
     def start_run(self, task_id: str, execution_profile_id: str, host_kind: str = "command") -> dict[str, Any]:
+        """Start a supervised execution round.
+
+        The Coding Agent never decides completion: AES runs the agent, enforces
+        policy, runs objective tests, dispatches an independent Reviewer and only
+        marks WAITING_APPROVAL when every acceptance criterion passes. Review
+        failures auto-generate repair rounds up to max_rounds.
+        """
         task = self.repo.get_task(task_id)
         if task is None:
             raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
@@ -400,90 +446,196 @@ class OrchestrationService:
         if plan is None or plan["status"] != "APPROVED":
             raise TaskError("PLAN_NOT_APPROVED", "计划尚未批准，禁止执行", status=409)
 
-        # Resolve the execution profile -> host adapter.
         profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
         host_type = (profile or {}).get("host_type", host_kind)
         if not self.hosts.has(host_type):
             raise TaskError("RUN_UNKNOWN_HOST", f"未知 Host: {host_type}")
         adapter = self.hosts.get(host_type)
 
-        project_path = Path(self.project_resolver(task["project_id"]))
-        fixture_dir = self._prepare_fixture(task_id, project_path)
+        source = Path(self.project_resolver(task["project_id"]))
+        max_rounds = int((plan.get("policy") or {}).get("max_rounds") or task.get("max_rounds") or 3)
+        round_no = self._task_rounds(task_id) + 1
+        if round_no > max_rounds:
+            self.repo.update_task_status(task_id, "NEEDS_REPAIR")
+            raise TaskError(
+                "MAX_ROUNDS_REACHED",
+                f"已达到最大修复轮次（{max_rounds}），暂停执行，请人工决策",
+                status=409,
+            )
+
+        run = self._new_run(task, plan, round_no, profile, source)
+        self.repo.update_task_status(task_id, "RUNNING")
+        cancel_event = threading.Event()
+        handle = {"cancel_event": cancel_event, "thread": None}
+        self._active_runs[run["run_id"]] = handle
+
+        def work() -> None:
+            try:
+                self._supervisor_loop(task, plan, run["run_id"], adapter, profile, source, max_rounds, cancel_event)
+            except Exception as exc:  # noqa: BLE001 - never leave a task hanging
+                self.repo.save_run({"run_id": run["run_id"], "status": "FAILED", "payload": {"error": str(exc)}})
+                self.repo.update_task_status(task_id, "FAILED")
+            finally:
+                self._active_runs.pop(run["run_id"], None)
+
+        thread = threading.Thread(target=work, name=f"e3-supervisor-{task_id}", daemon=True)
+        handle["thread"] = thread
+        thread.start()
+        return self.get_run(run["run_id"])
+
+    def _new_run(
+        self,
+        task: dict[str, Any],
+        plan: dict[str, Any],
+        round_no: int,
+        profile: dict[str, Any] | None,
+        source: Path,
+        *,
+        goal: str = "",
+        repair_evidence: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        policy = plan.get("policy") or {}
+        execution_mode = policy.get("execution_mode", "fixture")
+        if execution_mode == "in_place":
+            working_dir = source
+        else:
+            fixture = self.data_root / "e3-tasks" / task["task_id"]
+            if not fixture.exists():
+                fixture = self._prepare_fixture(task["task_id"], source)
+            working_dir = fixture
         run_id = _new_id("RUN")
         run = {
             "run_id": run_id,
-            "task_id": task_id,
+            "task_id": task["task_id"],
             "plan_id": plan["plan_id"],
             "status": "RUNNING",
-            "project_path": str(fixture_dir),
-            "host_type": host_type,
+            "project_path": str(working_dir),
+            "host_type": (profile or {}).get("host_type", "command"),
             "provider_type": (profile or {}).get("provider_type", ""),
             "provider_profile": (profile or {}).get("provider_profile", ""),
             "provider_control_mode": (profile or {}).get("provider_control_mode", "HOST_MANAGED"),
             "requested_model": (profile or {}).get("model", ""),
             "started_at": datetime.now().astimezone().replace(tzinfo=None),
+            "payload": {
+                "round": round_no,
+                "goal": goal or plan["goal"],
+                "repair": repair_evidence is not None,
+                "repair_evidence": repair_evidence or [],
+            },
         }
         self.repo.save_run(run)
-        self.repo.update_task_status(task_id, "RUNNING")
+        return run
 
-        cancel_event = threading.Event()
-        handle = {"cancel_event": cancel_event, "thread": None}
-        self._active_runs[run_id] = handle
+    def _supervisor_loop(
+        self,
+        task: dict[str, Any],
+        plan: dict[str, Any],
+        first_run_id: str,
+        adapter: Any,
+        profile: dict[str, Any] | None,
+        source: Path,
+        max_rounds: int,
+        cancel_event: threading.Event,
+    ) -> None:
+        current_run_id = first_run_id
+        for round_no in range(1, max_rounds + 1):
+            run = self.repo.get_run(current_run_id)
+            if run is None:
+                break
+            goal = (run["payload"] or {}).get("goal") or plan["goal"]
+            outcome = self._execute_round(
+                current_run_id, task, plan, adapter, profile, source, round_no, goal, cancel_event
+            )
+            status = outcome["status"]
+            if status == "COMPLETED":
+                # All acceptance criteria passed; user final approval is required.
+                self.repo.update_task_status(task["task_id"], "WAITING_APPROVAL")
+                return
+            if status in ("POLICY_VIOLATION", "CANCELLED", "FAILED"):
+                # Hard governance breach or user/host termination: pause.
+                self.repo.update_task_status(task["task_id"], status)
+                return
+            if round_no >= max_rounds:
+                # No rounds left: pause and request a human decision.
+                self.repo.update_task_status(task["task_id"], "NEEDS_REPAIR")
+                return
+            evidence = outcome.get("evidence") or []
+            if status == "BUDGET_EXHAUSTED":
+                # Per-round model budget exhausted mid-work: a fresh continuation
+                # round (own per-round budget) resumes from the current state.
+                continue_goal = self._build_continuation_goal(task, plan, round_no + 1)
+                next_run = self._new_run(
+                    task, plan, round_no + 1, profile, source,
+                    goal=continue_goal, repair_evidence=evidence,
+                )
+                self.repo.update_task_status(task["task_id"], "NEEDS_REPAIR")
+                current_run_id = next_run["run_id"]
+                continue
+            # status == REVIEW_FAILED -> specific repair round with evidence.
+            repair_goal = self._build_repair_goal(task, plan, evidence, round_no + 1)
+            next_run = self._new_run(
+                task, plan, round_no + 1, profile, source,
+                goal=repair_goal, repair_evidence=evidence,
+            )
+            self.repo.update_task_status(task["task_id"], "NEEDS_REPAIR")
+            current_run_id = next_run["run_id"]
 
-        def work() -> None:
-            try:
-                self._execute_run(run_id, task_id, fixture_dir, plan, adapter, profile, cancel_event)
-            except Exception as exc:  # noqa: BLE001 - mark the run failed, never leave it hanging
-                self.repo.save_run({"run_id": run_id, "status": "FAILED", "payload": {"error": str(exc)}})
-                self.repo.update_task_status(task_id, "FAILED")
-            finally:
-                self._active_runs.pop(run_id, None)
+    def _build_repair_goal(self, task: dict[str, Any], plan: dict[str, Any], evidence: list[dict[str, Any]], round_no: int) -> str:
+        failed = [e for e in evidence if not e.get("passed")]
+        failed_text = "; ".join(str(e.get("criterion", "")) for e in failed) or "验收未通过"
+        scope = ", ".join(plan["files_allowed"]) or "项目目录"
+        acceptance = "; ".join((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
+        return (
+            f"第 {round_no} 轮修复：上一轮未通过独立验收审查。\n"
+            f"失败验收项：{failed_text}\n"
+            f"允许修改范围：{scope}（禁止修改 .aes/ 控制文件）\n"
+            f"验收标准：{acceptance}\n"
+            "请修复上述问题并确保测试命令退出码为 0。禁止 git commit / git push。"
+        )
 
-        thread = threading.Thread(target=work, name=f"e3-run-{run_id}", daemon=True)
-        handle["thread"] = thread
-        thread.start()
-        return self.get_run(run_id)
+    def _build_continuation_goal(self, task: dict[str, Any], plan: dict[str, Any], round_no: int) -> str:
+        acceptance = "; ".join((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
+        return (
+            f"第 {round_no} 轮：上一轮因模型请求预算达到上限而暂停，项目文件在目录中已创建了一部分。"
+            "请基于当前目录状态继续完成剩余工作（不要重新创建已存在的文件），直至满足全部验收标准。\n"
+            f"验收标准：{acceptance}\n"
+            "确保测试命令退出码为 0。禁止修改 .aes/ 控制文件，禁止 git commit / git push。"
+        )
 
-    def _execute_run(
+    def _execute_round(
         self,
         run_id: str,
-        task_id: str,
-        fixture_dir: Path,
+        task: dict[str, Any],
         plan: dict[str, Any],
         adapter: Any,
         profile: dict[str, Any] | None,
+        source: Path,
+        round_no: int,
+        goal: str,
         cancel_event: threading.Event,
-    ) -> None:
+    ) -> dict[str, Any]:
         repo = self.repo
         sink = _EventSink(repo, run_id)
-        sink.emit_aes("run_started", CATEGORY_SYSTEM, "任务开始执行")
-        baseline_hashes = file_hashes(fixture_dir)
-        baseline_commit = git_baseline(fixture_dir)
+        sink.emit_aes("round_started", CATEGORY_SYSTEM, f"第 {round_no} 轮开始执行")
+        working_dir = Path((repo.get_run(run_id) or {}).get("project_path") or str(source))
+        baseline_hashes = file_hashes(working_dir)
+        baseline_commit = git_baseline(working_dir)
 
         policy = ExecutionPolicy(
-            working_directory=str(fixture_dir),
+            working_directory=str(working_dir),
             allowed_files=plan["files_allowed"],
             forbidden_files=plan["files_forbidden"],
             model_request_budget=(profile or {}).get("max_model_requests", 20),
             allow_paid_overage=(profile or {}).get("allow_paid_overage", False),
+            allow_git_commit=False,
+            allow_git_push=False,
+            allow_global_config_change=False,
         )
 
-        # Resolve provider details (base URL / model / secret) so a host that
-        # supports AES-managed providers can inject them; the secret is held in
-        # memory only and never logged or persisted.
-        provider_base_url = ""
-        provider_api_key = ""
-        provider_model = ""
-        if profile and profile.get("provider_type"):
-            config = repo.get_provider_config(profile["provider_type"])
-            if config:
-                provider_base_url = config.get("base_url", "")
-                provider_model = config.get("model", "")
-                provider_api_key = self._resolve_secret(config.get("secret_ref", ""))
-
+        provider_base_url, provider_api_key, provider_model = self._resolve_provider_details(profile)
         request = HostExecutionRequest(
-            task_goal=plan["goal"],
-            working_directory=str(fixture_dir),
+            task_goal=goal,
+            working_directory=str(working_dir),
             files_allowed=plan["files_allowed"],
             files_forbidden=plan["files_forbidden"],
             test_command=plan["test_command"],
@@ -498,12 +650,9 @@ class OrchestrationService:
         )
         prepared = adapter.prepare_execution(request)
         sink.emit_aes("host_started", CATEGORY_HOST, f"Host 已启动（{adapter.host_type}）")
-
-        # Start the host first so the monitor can cancel the LIVE handle (a
-        # PreparedExecution is not a handle and must never be passed to cancel).
         handle = adapter.start(prepared, sink)
 
-        # Monitoring loop: budget + file scope while the host runs.
+        # Monitoring loop: budget + file scope (PolicyEngine, whole-tree aware).
         violation: dict[str, Any] = {}
         monitor_stop = threading.Event()
 
@@ -518,15 +667,13 @@ class OrchestrationService:
                     sink.emit_aes("budget_reached", CATEGORY_POLICY, "模型请求预算达到上限", status="error")
                     adapter.cancel(handle)
                     return
-                for rel, digest in file_hashes(fixture_dir).items():
+                for rel, digest in file_hashes(working_dir).items():
                     if baseline_hashes.get(rel) == digest:
                         continue
-                    if any(rel == a or rel.startswith(f"{a}/") for a in policy.allowed_files):
+                    scope_violation = self.policy_engine.check_file_scope(rel, policy)
+                    if scope_violation is None:
                         continue
-                    violation = {
-                        "type": "FILE_FORBIDDEN_CHANGED" if rel in policy.forbidden_files else "FILE_OUT_OF_SCOPE",
-                        "path": rel,
-                    }
+                    violation = {"type": scope_violation, "path": rel}
                     sink.emit_aes("policy_violation", CATEGORY_POLICY, f"文件越界：{rel}", status="error")
                     adapter.cancel(handle)
                     return
@@ -540,30 +687,22 @@ class OrchestrationService:
             monitor_stop.set()
             adapter.cleanup(prepared)
 
-        reported = result.reported_model
-        # The monitor's sink count is authoritative and capped at the budget;
-        # the host handle may keep counting events after termination.
         result.model_request_count = min(sink.model_request_count, policy.model_request_budget)
         if violation:
-            result.status = "POLICY_VIOLATION"
+            result.status = "BUDGET_EXHAUSTED" if violation["type"] == "MODEL_BUDGET_REACHED" else "POLICY_VIOLATION"
             result.policy_violation = violation
         elif cancel_event.is_set():
             result.status = "CANCELLED"
 
-        diff = git_diff(fixture_dir, baseline_commit)
-        changed = git_diff_names(fixture_dir, baseline_commit)
+        diff = git_diff(working_dir, baseline_commit)
+        changed = git_diff_names(working_dir, baseline_commit)
         sink.emit_aes("diff_generated", CATEGORY_DIFF, f"已生成 Diff（{len(changed)} 个文件）")
-
-        intermediate_status = (
-            result.status if result.status in ("POLICY_VIOLATION", "CANCELLED", "FAILED") else "TESTING"
-        )
         repo.save_run(
             {
                 "run_id": run_id,
-                "status": intermediate_status,
+                "status": result.status if result.status in ("POLICY_VIOLATION", "BUDGET_EXHAUSTED", "CANCELLED", "FAILED") else "TESTING",
                 "baseline_commit": baseline_commit,
-                "baseline_hashes": baseline_hashes,
-                "reported_model": reported,
+                "reported_model": result.reported_model,
                 "model_request_count": result.model_request_count,
                 "policy_violation": result.policy_violation,
                 "diff_summary": {"changed_files": changed, "baseline_commit": baseline_commit},
@@ -571,31 +710,58 @@ class OrchestrationService:
         )
         repo.save_artifact(run_id, "DIFF", "changes.diff", diff)
 
-        if result.status in ("POLICY_VIOLATION", "CANCELLED", "FAILED"):
-            repo.save_run({"run_id": run_id, "status": result.status})
-            repo.save_run({"run_id": run_id, "completed_at": datetime.now().astimezone().replace(tzinfo=None)})
-            repo.update_task_status(task_id, result.status)
-            return
+        if result.status in ("POLICY_VIOLATION", "BUDGET_EXHAUSTED", "CANCELLED", "FAILED"):
+            repo.save_run({"run_id": run_id, "status": result.status,
+                           "completed_at": datetime.now().astimezone().replace(tzinfo=None)})
+            return {"status": result.status, "evidence": [
+                {"criterion": f"执行终止：{result.status}", "passed": False,
+                 "evidence": str(result.policy_violation or "")}
+            ]}
 
-        sink.emit_aes("tests_started", CATEGORY_TEST, "正在运行测试")
-        test_result = self._run_tests(fixture_dir, plan["test_command"], sink)
+        sink.emit_aes("tests_started", CATEGORY_TEST, "正在运行客观测试")
+        test_result = self._run_tests(working_dir, plan["test_command"], sink)
         repo.save_test_result(test_result)
         repo.save_run({"run_id": run_id, "status": "REVIEWING"})
 
-        sink.emit_aes("review_started", CATEGORY_REVIEW, "正在执行结果审查")
-        review = self._review(run_id, fixture_dir, changed, test_result, diff, policy)
-        repo.save_review(review)
-        sink.emit_aes("review_completed", CATEGORY_REVIEW, f"审查结论：{review['status']}")
-
-        final_status = "COMPLETED" if review["status"] == "PASS" else "REVIEW_REQUIRED"
-        repo.save_run(
-            {
-                "run_id": run_id,
-                "status": final_status,
-                "completed_at": datetime.now().astimezone().replace(tzinfo=None),
-            }
+        sink.emit_aes("review_started", CATEGORY_REVIEW, "正在执行独立证据审查")
+        acceptance = (plan.get("policy") or {}).get("acceptance_criteria") or task.get("acceptance_criteria") or []
+        review = self.reviewer.review(
+            goal=goal,
+            acceptance_criteria=acceptance,
+            diff=diff,
+            changed_files=changed,
+            test_exit_code=test_result["exit_code"],
+            test_command=plan["test_command"],
+            working_directory=str(working_dir),
+            policy_violation=result.policy_violation,
         )
-        repo.update_task_status(task_id, "RESULT_REVIEW_REQUIRED")
+        review["run_id"] = run_id
+        # Persist the per-criterion evidence in the checks column and the
+        # reviewer basis in detail so the UI / reports can show them.
+        review["checks"] = review.get("criteria", [])
+        review["detail"] = review.get("basis", "")
+        repo.save_review(review)
+        sink.emit_aes("review_completed", CATEGORY_REVIEW, f"独立审查结论：{review['status']}")
+
+        if review["status"] == "PASS":
+            repo.save_run({"run_id": run_id, "status": "COMPLETED",
+                           "completed_at": datetime.now().astimezone().replace(tzinfo=None)})
+            return {"status": "COMPLETED", "evidence": review.get("criteria", [])}
+        repo.save_run({"run_id": run_id, "status": "REVIEW_FAILED",
+                       "completed_at": datetime.now().astimezone().replace(tzinfo=None)})
+        return {"status": "REVIEW_FAILED", "evidence": review.get("criteria", [])}
+
+    def _resolve_provider_details(self, profile: dict[str, Any] | None) -> tuple[str, str, str]:
+        provider_base_url = ""
+        provider_api_key = ""
+        provider_model = ""
+        if profile and profile.get("provider_type"):
+            config = self.repo.get_provider_config(profile["provider_type"])
+            if config:
+                provider_base_url = config.get("base_url", "")
+                provider_model = config.get("model", "")
+                provider_api_key = self._resolve_secret(config.get("secret_ref", ""))
+        return provider_base_url, provider_api_key, provider_model
 
     def _run_tests(self, fixture_dir: Path, test_command: str, sink: Any) -> dict[str, Any]:
         started = datetime.now().astimezone().replace(tzinfo=None)
@@ -611,8 +777,13 @@ class OrchestrationService:
         import shlex
 
         argv = shlex.split(test_command or "pytest tests -q")
+        # Run pytest / python module commands with the bundled interpreter so
+        # the exit code reflects the actual project environment, not PATH python.
         if argv and argv[0] == "pytest":
             argv = [sys.executable, "-m", "pytest", *argv[1:]]
+        elif argv and argv[0] in ("python", "python3"):
+            # e.g. "python -m compileall -q src tests"
+            argv = [sys.executable, *argv[1:]]
         proc = subprocess.run(
             argv,
             cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=180,
@@ -708,7 +879,12 @@ class OrchestrationService:
         if run is None:
             raise TaskError("RUN_NOT_FOUND", "运行不存在", status=404)
         self.repo.save_decision(run_id, decision, note)
-        self.repo.update_task_status(run["task_id"], decision)
+        # User final approval is the ONLY gate from WAITING_APPROVAL to
+        # COMPLETED; a reject sends the task back to NEEDS_REPAIR.
+        if decision == "APPROVED":
+            self.repo.update_task_status(run["task_id"], "COMPLETED")
+        else:
+            self.repo.update_task_status(run["task_id"], "NEEDS_REPAIR")
         self.repo.save_run({"run_id": run_id, "status": decision})
         return self.get_run(run_id)
 

@@ -172,7 +172,8 @@ def test_project_generate_deterministic_and_create(authed, harness) -> None:
     workspace = harness["services"].dirs.workspace
     assert not list(workspace.glob("*-fastapi-*"))
 
-    # Approve -> create in the workspace.
+    # Approve -> create a CONTROLLED TASK in the workspace. AES writes only the
+    # control metadata; a real Coding Agent creates the business code later.
     target = workspace / "fastapi-demo"
     created = authed["post"]("/api/v1/projects/create", {
         "prompt": "创建一个 Python FastAPI 项目",
@@ -180,12 +181,15 @@ def test_project_generate_deterministic_and_create(authed, harness) -> None:
         "target_path": str(target),
     }).json()
     assert created["project"]["project_id"]
-    assert (target / "pyproject.toml").exists()
-    assert (target / "README.md").exists()
-    # Imported into AES and a first task was created (not executed).
+    assert (target / ".aes" / "project.json").exists()
+    assert not (target / "pyproject.toml").exists(), "AES must not write business code"
+    assert not (target / "README.md").exists(), "AES must not write business code"
+    # Imported into AES and a controlled task was created (not executed).
     task = authed["get"]("/api/v1/e3/tasks/" + created["task"]["task_id"]).json()["task"]
     assert task["project_id"] == created["project"]["project_id"]
     assert task["runs"] == []
+    assert task["acceptance_criteria"]
+    assert task["files_allowed"] == ["**"]
 
 
 def test_project_create_refuses_aes_data_dir(authed, harness) -> None:

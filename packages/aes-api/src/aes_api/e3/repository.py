@@ -345,6 +345,8 @@ class E3Repository:
                     files_allowed=_dumps(task.get("files_allowed", [])),
                     files_forbidden=_dumps(task.get("files_forbidden", [])),
                     test_command=task.get("test_command", ""),
+                    acceptance_criteria=_dumps(task.get("acceptance_criteria", [])),
+                    max_rounds=task.get("max_rounds", 3),
                     created_at=now, updated_at=now,
                 )
             )
@@ -360,6 +362,8 @@ class E3Repository:
                 "files_allowed": _loads(row.files_allowed, []),
                 "files_forbidden": _loads(row.files_forbidden, []),
                 "test_command": row.test_command,
+                "acceptance_criteria": _loads(row.acceptance_criteria, []),
+                "max_rounds": row.max_rounds,
                 "created_at": row.created_at, "updated_at": row.updated_at,
             }
 
@@ -373,7 +377,9 @@ class E3Repository:
                  "goal": row.goal, "status": row.status,
                  "files_allowed": _loads(row.files_allowed, []),
                  "files_forbidden": _loads(row.files_forbidden, []),
-                 "test_command": row.test_command, "created_at": row.created_at}
+                 "test_command": row.test_command,
+                 "acceptance_criteria": _loads(row.acceptance_criteria, []),
+                 "max_rounds": row.max_rounds, "created_at": row.created_at}
                 for row in session.scalars(query).all()
             ]
 

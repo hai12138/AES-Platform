@@ -99,6 +99,9 @@ class TaskModel(Base):
     files_allowed: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     files_forbidden: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     test_command: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Governance fields (0017): acceptance criteria + max repair rounds.
+    acceptance_criteria: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    max_rounds: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 

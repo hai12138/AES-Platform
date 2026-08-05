@@ -31,15 +31,35 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
   }
 
   return (
-    <Card className="mt-4" title={`运行 ${run.run_id}`}>
+    <Card className="mt-4" title={`第 ${run.payload?.round ?? "—"} 轮运行 ${run.run_id}${run.payload?.repair ? "（修复轮）" : ""}`}>
       <dl className="kv">
         <dt>状态</dt>
         <dd>
           <Badge
             label={run.status}
-            tone={run.status === "COMPLETED" ? "ok" : run.status === "FAILED" || run.status === "CANCELLED" ? "err" : "info"}
+            tone={run.status === "COMPLETED" || run.status === "APPROVED" ? "ok" : run.status === "FAILED" || run.status === "CANCELLED" || run.status === "REVIEW_FAILED" || run.status === "POLICY_VIOLATION" || run.status === "BUDGET_EXHAUSTED" ? "err" : "info"}
           />
         </dd>
+        {run.payload?.repair && (
+          <>
+            <dt>本轮修复依据</dt>
+            <dd>
+              {(run.payload.repair_evidence ?? []).length > 0 ? (
+                <ul className="checks">
+                  {(run.payload.repair_evidence ?? []).map((item, index) => (
+                    <li key={index}>
+                      <span className="check-name">
+                        {item.criterion}：{item.passed ? "通过" : "未通过"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="muted">—</span>
+              )}
+            </dd>
+          </>
+        )}
         <dt>Host</dt>
         <dd>{run.host_type || "—"}</dd>
         <dt>模型</dt>
@@ -136,7 +156,7 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
 
       {run.review && (
         <>
-          <h3 className="section-title">AES 审查</h3>
+          <h3 className="section-title">独立证据审查</h3>
           <p>
             结论：{" "}
             <Badge
@@ -144,11 +164,20 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
               tone={run.review.status === "PASS" ? "ok" : run.review.status === "POLICY_VIOLATION" ? "err" : "warn"}
             />
           </p>
-          {run.review.checks.map((check, index) => (
-            <p key={index} className="muted">
-              {check.name}: {check.passed ? "通过" : "未通过"} {check.detail && `· ${check.detail}`}
-            </p>
-          ))}
+          <p className="hint">
+            审查者：aes-reviewer（独立于执行 Agent，基于 Diff / 测试退出码 / 文件证据）
+          </p>
+          {run.review.checks.length === 0 && <p className="muted">暂无逐项证据</p>}
+          <ul className="checks">
+            {run.review.checks.map((check, index) => (
+              <li key={index}>
+                <span className="check-name">
+                  {check.criterion ?? check.name}：{check.passed ? "通过" : "未通过"}
+                </span>{" "}
+                {check.evidence ? `· ${check.evidence}` : check.detail ? `· ${check.detail}` : ""}
+              </li>
+            ))}
+          </ul>
         </>
       )}
 

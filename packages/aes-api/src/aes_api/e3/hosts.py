@@ -419,11 +419,19 @@ class ClaudeCodeAgentHost(CommandAgentHost):
         return HostDetectionResult(detected=True, executable_path=exe, version=version)
 
     def prepare_execution(self, request: HostExecutionRequest) -> PreparedExecution:
-        constraints = (
-            "只允许修改以下文件：" + "、".join(request.files_allowed)
-            + "。禁止 git commit、git push、删除文件、修改其他任何文件。"
-            "完成修改后，输出变更说明。"
-        )
+        if "**" in request.files_allowed:
+            # New-project creation: the whole approved directory is in scope.
+            constraints = (
+                "在项目目录中创建和修改实现目标所需的任何文件（.aes 控制文件除外）。"
+                "禁止 git commit、git push、删除文件、修改 .aes/ 目录。"
+                "完成创建后，输出变更说明。"
+            )
+        else:
+            constraints = (
+                "只允许修改以下文件：" + "、".join(request.files_allowed)
+                + "。禁止 git commit、git push、删除文件、修改其他任何文件。"
+                "完成修改后，输出变更说明。"
+            )
         argv = [
             "claude", "-p", "--bare", "--verbose",
             "--output-format", "stream-json",

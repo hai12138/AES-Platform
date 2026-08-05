@@ -155,7 +155,7 @@ def test_e3_smoke_fixture(tmp_path: Path) -> None:
             assert "批准计划" in body or "启动任务" in body
             assert run_id in body
             assert "事件" in body
-            assert "AES 审查" in body
+            assert "独立证据审查" in body
             assert "PASS" in body or "REVIEW" in body or "通过" in body
 
             # Approve the result via the UI.

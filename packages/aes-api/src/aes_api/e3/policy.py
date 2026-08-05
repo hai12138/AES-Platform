@@ -115,6 +115,17 @@ class PolicyEngine:
         changed_rel: str,
         policy: ExecutionPolicy,
     ) -> str | None:
+        # "**" = whole project tree allowed (new-project creation), except the
+        # explicitly forbidden files (e.g. the .aes control directory).
+        if "**" in policy.allowed_files:
+            if any(
+                changed_rel == forbidden
+                or changed_rel.startswith(f"{forbidden}/")
+                or (forbidden.endswith("/*") and changed_rel.startswith(forbidden[:-2] + "/"))
+                for forbidden in policy.forbidden_files
+            ):
+                return "FILE_FORBIDDEN_CHANGED"
+            return None
         if any(changed_rel == allowed or changed_rel.startswith(f"{allowed}/") for allowed in policy.allowed_files):
             return None
         if changed_rel in policy.forbidden_files:

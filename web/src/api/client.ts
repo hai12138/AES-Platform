@@ -258,6 +258,8 @@ export interface CodeTask {
   files_allowed: string[];
   files_forbidden: string[];
   test_command: string;
+  acceptance_criteria: string[];
+  max_rounds: number;
   plan: TaskPlan | null;
   created_at?: string;
   runs: Array<{ run_id: string; status: string; started_at: string }>;
@@ -284,10 +286,27 @@ export interface TaskTestResult {
   stderr: string;
 }
 
+export interface TaskReviewCheck {
+  name?: string;
+  criterion?: string;
+  passed: boolean;
+  detail?: string;
+  evidence?: string;
+}
+
 export interface TaskReview {
   status: string;
-  checks: Array<{ name: string; passed: boolean; detail: string }>;
+  reviewer?: string;
+  checks: TaskReviewCheck[];
   detail: string;
+}
+
+export interface RunPayload {
+  round?: number;
+  goal?: string;
+  repair?: boolean;
+  repair_evidence?: Array<{ criterion?: string; passed?: boolean; evidence?: string }>;
+  error?: string;
 }
 
 export interface TaskRun {
@@ -305,7 +324,7 @@ export interface TaskRun {
   model_request_count: number;
   policy_violation: Record<string, unknown>;
   diff_summary: { changed_files?: string[]; baseline_commit?: string };
-  payload?: Record<string, unknown>;
+  payload?: RunPayload;
   started_at: string | null;
   completed_at: string | null;
   events: TaskEvent[];
@@ -388,6 +407,8 @@ export interface ArchitectureProposal {
     implementation_steps: string[];
     risks: Array<{ risk: string; mitigation: string }>;
     open_questions: string[];
+    milestones: string[];
+    acceptance_criteria: string[];
   };
   source: "model" | "template";
   reason: string;

@@ -200,7 +200,8 @@ def _wait_run(client, run_id: str, timeout: int = 120) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         run = client.get(f"/api/v1/e3/runs/{run_id}").json()["run"]
-        if run["status"] in ("COMPLETED", "FAILED", "CANCELLED", "POLICY_VIOLATION", "REVIEW_REQUIRED", "APPROVED", "REJECTED"):
+        if run["status"] in ("COMPLETED", "FAILED", "CANCELLED", "POLICY_VIOLATION",
+                             "BUDGET_EXHAUSTED", "REVIEW_FAILED", "APPROVED", "REJECTED"):
             return run
         time.sleep(0.5)
     raise AssertionError("run did not finish in time")
@@ -229,7 +230,8 @@ def test_model_budget_enforced_and_host_stopped(authed, harness, tmp_path: Path)
     profile_id = _make_profile(authed, "scripted-fixture", max_requests=5)
     run_id = _create_approve(authed, project_id, profile_id)
     finished = _wait_run(authed["client"], run_id)
-    assert finished["status"] == "POLICY_VIOLATION"
+    # Budget exhaustion is its own governance status (not a generic violation).
+    assert finished["status"] == "BUDGET_EXHAUSTED"
     assert finished["policy_violation"]["type"] == "MODEL_BUDGET_REACHED"
     # The host was actually stopped at the budget, not run to completion.
     assert finished["model_request_count"] <= 5

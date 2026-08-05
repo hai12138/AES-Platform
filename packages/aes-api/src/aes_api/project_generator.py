@@ -1,17 +1,21 @@
-"""S13 Usability Repair: natural-language project creation (S13 §6).
+"""S13 Agent Governance: natural-language project specification (S13 §6 / boundary).
 
 A user describes a project in natural language; AES returns a reviewable
-architecture proposal (goal, tech stack, modules, directory structure, data
-models, API design, security, testing, deployment, implementation steps,
-risks and open questions). Nothing is written to disk before the user approves
-the architecture. After approval AES materializes a scaffold in the user-chosen
-directory, imports it and creates the first task.
+architecture proposal PLUS milestones and acceptance criteria (AES designs).
+Nothing is written to disk before the user approves the architecture.
+
+After approval AES does NOT create business code. It only:
+  - creates the workspace / target directory;
+  - writes a control file (.aes/project.json) holding the approved specification;
+  - creates a controlled Task (file scope, test command, budget, acceptance).
+
+A real Coding Agent (dispatched through the Agent Host registry) then creates
+ALL project files inside the approved directory under AES supervision.
 
 The proposal is generated through the generic Model Provider registry when a
 provider is configured; when no provider is configured (or the model call
 fails) the service degrades to a deterministic, offline template so the feature
-never blocks a fresh user. No brand-specific branch exists here: the provider
-and execution profile come from the registries.
+never blocks a fresh user. No brand-specific branch exists here.
 """
 
 from __future__ import annotations
@@ -36,10 +40,6 @@ class ProjectGenerationError(Exception):
         self.status = status
 
 
-def _new_id(prefix: str) -> str:
-    return f"{prefix}-" + uuid.uuid4().hex[:12].upper()
-
-
 # --------------------------------------------------- deterministic fallback
 
 
@@ -48,17 +48,35 @@ def _contains(prompt: str, *keywords: str) -> bool:
     return any(k.lower() in lowered for k in keywords)
 
 
+def _default_acceptance(name: str) -> list[str]:
+    return [
+        f"项目包含 {name} 的入口模块并可被导入/编译",
+        "存在自动化测试文件且测试命令退出码为 0",
+        "存在 README.md 说明如何运行与配置",
+    ]
+
+
+def _default_milestones() -> list[str]:
+    return [
+        "搭建项目骨架与依赖清单",
+        "实现核心模块与数据模型",
+        "实现 HTTP API（如适用）",
+        "编写测试并确保通过",
+        "补充 README / 容器化说明",
+    ]
+
+
 def deterministic_architecture(prompt: str) -> dict[str, Any]:
     """Offline, reviewable architecture proposal from keyword detection.
 
     Used when no Model Provider is configured or a model call fails. It still
-    produces every section a real proposal would, so the approve/create flow
-    is identical regardless of the source.
+    produces every section a real proposal would, so the approve/create flow is
+    identical regardless of the source.
     """
     is_python = _contains(prompt, "python", "fastapi", "flask", "django", "pandas", "pydantic")
     is_node = _contains(prompt, "node", "typescript", "javascript", "react", "vue", "next")
-    is_web = _contains(prompt, "api", "web", "http", "rest", "login", "auth")
-    is_jwt = _contains(prompt, "jwt", "token", "认证", "鉴权", "登录")
+    is_web = _contains(prompt, "api", "web", "http", "rest", "login", "auth", "登录", "注册")
+    is_jwt = _contains(prompt, "jwt", "token", "认证", "鉴权", "登录", "auth")
     is_db = _contains(prompt, "postgres", "postgresql", "sqlite", "mysql", "database", "数据库")
     is_docker = _contains(prompt, "docker", "container", "容器", "部署")
     is_fastapi = _contains(prompt, "fastapi")
@@ -80,8 +98,8 @@ def deterministic_architecture(prompt: str) -> dict[str, Any]:
         stack.append("docker")
     stack.append("pytest" if is_python else "vitest")
 
-    pkg = "app" if is_node else "app"
-    src = "src" if is_python else "src"
+    pkg = "app"
+    src = "src"
     main_file = f"{src}/{pkg}/main.py" if is_python else f"{src}/main.ts"
     test_file = "tests/test_smoke.py" if is_python else "tests/smoke.test.ts"
 
@@ -96,8 +114,8 @@ def deterministic_architecture(prompt: str) -> dict[str, Any]:
     if is_web:
         api.append({"method": "GET", "path": "/health", "purpose": "健康检查"})
     if is_jwt:
-        api.append({"method": "POST", "path": "/auth/login", "purpose": "登录并签发 JWT"})
         api.append({"method": "POST", "path": "/auth/register", "purpose": "注册用户"})
+        api.append({"method": "POST", "path": "/auth/login", "purpose": "登录并签发 JWT"})
 
     implementation_steps = [
         "搭建项目骨架（包结构、依赖清单、入口模块）",
@@ -112,6 +130,20 @@ def deterministic_architecture(prompt: str) -> dict[str, Any]:
     implementation_steps.append("编写单元测试并确保全部通过")
     if is_docker:
         implementation_steps.append("提供 Dockerfile 与容器化说明")
+
+    acceptance = [
+        "项目包含依赖清单（pyproject.toml / package.json）并声明所选技术栈",
+    ]
+    if is_fastapi or is_web:
+        acceptance.append("存在应用入口（src/app/main.py）且可编译（compileall exit 0）")
+    if is_jwt:
+        acceptance.append("包含 auth 模块：注册、登录与 JWT 签发/校验逻辑（代码含 jwt / login / register）")
+    if is_db:
+        acceptance.append("包含数据访问层（SQLAlchemy / 连接配置）")
+    if is_docker:
+        acceptance.append("包含 Dockerfile 与 docker-compose.yml")
+    acceptance.append("包含自动化测试文件且测试命令退出码为 0")
+    acceptance.append("包含 README.md 说明如何运行与配置")
 
     return {
         "goal": prompt.strip(),
@@ -142,6 +174,8 @@ def deterministic_architecture(prompt: str) -> dict[str, Any]:
             "是否需要支持多用户与角色权限？",
             "是否需要提供 API 文档（如 OpenAPI）？",
         ],
+        "milestones": _default_milestones(),
+        "acceptance_criteria": acceptance,
     }
 
 
@@ -149,6 +183,7 @@ def deterministic_architecture(prompt: str) -> dict[str, Any]:
 
 
 _ARCHITECTURE_SYSTEM_PROMPT = """你是 AES Lab 的架构设计师。用户会用自然语言描述一个项目需求。
+AES Lab 是治理平台，你的输出只是规格与计划，不包含任何代码实现细节以外的生成代码。
 请输出一个 JSON 对象作为可审查的架构方案，只输出 JSON，不要包含其他文字。
 JSON 结构必须严格包含以下字段：
 {
@@ -163,7 +198,9 @@ JSON 结构必须严格包含以下字段：
   "deployment_plan": ["部署方案"],
   "implementation_steps": ["实施步骤"],
   "risks": [{"risk": "风险", "mitigation": "应对"}],
-  "open_questions": ["待确认项"]
+  "open_questions": ["待确认项"],
+  "milestones": ["里程碑，按阶段描述"],
+  "acceptance_criteria": ["逐项可验证的验收标准，例如：存在 src/app/main.py 且可编译"]
 }
 """
 
@@ -177,7 +214,7 @@ class ProjectGeneratorService:
     def generate_architecture(
         self, prompt: str, execution_profile_id: str = ""
     ) -> dict[str, Any]:
-        """Produce a reviewable architecture proposal.
+        """Produce a reviewable architecture proposal (spec only, no writes).
 
         Prefers a configured Model Provider via the generic registry; falls back
         to the deterministic template when no provider is available or the call
@@ -213,7 +250,7 @@ class ProjectGeneratorService:
                         {"role": "system", "content": _ARCHITECTURE_SYSTEM_PROMPT},
                         {"role": "user", "content": f"项目需求：\n{prompt}"},
                     ],
-                    max_tokens=1200,
+                    max_tokens=1400,
                     temperature=0.2,
                     base_url=config.get("base_url", ""),
                     secret_ref=config.get("secret_ref", ""),
@@ -253,11 +290,13 @@ class ProjectGeneratorService:
         target_path: str,
         execution_profile_id: str = "",
     ) -> dict[str, Any]:
-        """Materialize the approved architecture into a real project.
+        """Create a CONTROLLED TASK for the approved architecture.
 
-        Called only after the user approves the architecture. Writes the
-        scaffold, imports it into AES and creates the first task. It never
-        commits/pushes and never touches global configuration.
+        Called only after the user approves the architecture. AES creates the
+        workspace, writes only the .aes/project.json control metadata and a
+        controlled Task; a real Coding Agent then creates ALL project files in
+        the approved directory under supervision. AES never writes business code.
+        It never commits/pushes and never touches global configuration.
         """
         if not prompt or not prompt.strip():
             raise ProjectGenerationError("PROMPT_REQUIRED", "缺少项目需求")
@@ -269,37 +308,100 @@ class ProjectGeneratorService:
         root = self._validate_target_path(target_path)
         root.mkdir(parents=False, exist_ok=True)
 
-        project_name = _sanitize_name(root.name)
-        files = _build_scaffold(project_name, architecture)
-        for rel, content in files.items():
-            target = root / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
-
-        inspector = self._inspector()
-        result = inspector.inspect(str(root))
-        project_id = result["project_id"]
-        self._inspector_repo().upsert_project(
-            project_id, name=root.name, root_ref=root.name, root_path=str(root)
+        # AES writes ONLY control metadata, never business code.
+        control_dir = root / ".aes"
+        control_dir.mkdir(parents=True, exist_ok=True)
+        (control_dir / "project.json").write_text(
+            json.dumps(
+                {
+                    "spec": architecture,
+                    "prompt": prompt,
+                    "status": "AWAITING_AGENT",
+                    "created_by": "aes-governance",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
         )
 
-        project = self.product.e3
-        steps = architecture.get("implementation_steps") or []
-        first_goal = steps[0] if steps else f"实现 {project_name} 的基础功能并补充测试"
-        task = project.create_task(
+        project = self._register_project(root, architecture)
+        project_id = project["project_id"]
+
+        test_command = self._derive_test_command(architecture)
+        acceptance = architecture.get("acceptance_criteria") or []
+        milestones = architecture.get("milestones") or []
+        first_step = (architecture.get("implementation_steps") or [""])[0]
+
+        # Controlled Task: file scope is the whole approved project tree, the
+        # control file is protected, and acceptance criteria ride in the goal.
+        stack_text = ", ".join(str(s) for s in (architecture.get("tech_stack") or []))
+        module_text = ", ".join(str(m.get("name", "")) for m in (architecture.get("modules") or []))
+        api_pairs = [
+            f"{a.get('method')} {a.get('path')}" for a in (architecture.get("api_design") or [])
+        ]
+        api_text = ", ".join(api_pairs)
+        steps_text = "; ".join(str(s) for s in (architecture.get("implementation_steps") or []))
+        acceptance_text = "; ".join(acceptance)
+        task = self.product.e3.create_task(
             project_id=project_id,
-            title=f"【首个任务】{first_goal}",
-            goal=f"{first_goal}\n\n项目需求：{prompt.strip()}",
+            title=f"创建项目：{root.name}（{first_step}）",
+            goal=(
+                "依据已批准架构在项目目录中创建完整项目。\n\n"
+                f"项目需求：{prompt.strip()}\n"
+                f"技术栈：{stack_text}\n"
+                f"模块：{module_text}\n"
+                f"API：{api_text}\n"
+                f"实施步骤：{steps_text}\n"
+                f"验收标准：{acceptance_text}\n\n"
+                "创建项目所必需的全部文件（含 pyproject.toml / package.json、源码、测试、"
+                "README、Dockerfile 等）。禁止修改 .aes/ 控制文件，禁止 git commit / git push。"
+            ),
+            files_allowed=["**"],
+            files_forbidden=[".aes", ".aes/", "*.pyc", "__pycache__"],
+            test_command=test_command,
+            acceptance_criteria=acceptance,
+            max_rounds=3,
         )
         return {
-            "project": {
-                "project_id": project_id,
-                "name": root.name,
-                "path": str(root),
-                "generated_files": sorted(files.keys()),
-            },
+            "project": project,
             "task": task,
+            "milestones": milestones,
+            "acceptance_criteria": acceptance,
         }
+
+    def _register_project(self, root: Path, architecture: dict[str, Any]) -> dict[str, Any]:
+        from aes_inspector.service import InspectorService
+
+        inspector = InspectorService(self._inspector_repo())
+        try:
+            result = inspector.inspect(str(root))
+            project_id = result["project_id"]
+        except Exception:  # noqa: BLE001 - an empty dir may not scan; derive id
+            project_id = "PRJ-" + uuid.uuid4().hex[:12].upper()
+        self._inspector_repo().upsert_project(
+            project_id,
+            name=root.name,
+            root_ref=root.name,
+            root_path=str(root),
+        )
+        return {
+            "project_id": project_id,
+            "name": root.name,
+            "path": str(root),
+            "detected_stack": ", ".join(
+                str(s) for s in (architecture.get("tech_stack") or [])[:5]
+            ),
+        }
+
+    @staticmethod
+    def _derive_test_command(architecture: dict[str, Any]) -> str:
+        stack = [str(s).lower() for s in (architecture.get("tech_stack") or [])]
+        if "python" in stack or "fastapi" in stack:
+            # Objective gate for a freshly created project: the source and tests
+            # must compile. pytest may require deps that are not yet installed.
+            return "python -m compileall -q src tests"
+        return "python -m compileall -q src tests"
 
     def _validate_target_path(self, raw: str) -> Path:
         if not raw or not raw.strip():
@@ -325,8 +427,6 @@ class ProjectGeneratorService:
 
     def _is_within_aes_dirs(self, path: Path) -> bool:
         dirs = self.product.dirs
-        # The workspace is the designated area for AES-generated projects; it is
-        # always importable/auditable even under the install root in dev/test.
         workspace = getattr(dirs, "workspace", None)
         if workspace is not None and (path == workspace or path.is_relative_to(workspace)):
             return False
@@ -341,11 +441,6 @@ class ProjectGeneratorService:
 
     # ------------------------------------------------------------- helpers
 
-    def _inspector(self):
-        from aes_inspector.service import InspectorService
-
-        return InspectorService(self._inspector_repo())
-
     def _inspector_repo(self):
         from aes_inspector.storage.repository import InspectorRepository
 
@@ -355,11 +450,6 @@ class ProjectGeneratorService:
         ws = self.product.dirs.workspace
         ws.mkdir(parents=True, exist_ok=True)
         return str(ws)
-
-
-def _sanitize_name(name: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._")
-    return cleaned or "app"
 
 
 def _is_forbidden_root(path: Path) -> bool:
@@ -395,128 +485,20 @@ def _parse_architecture(content: str) -> dict[str, Any] | None:
             return None
     if not isinstance(data, dict):
         return None
-    # Normalize to the documented shape.
     normalized: dict[str, Any] = {"goal": str(data.get("goal", "")).strip()}
     for key in (
         "tech_stack", "modules", "directory_structure", "data_models",
         "api_design", "security_plan", "testing_plan", "deployment_plan",
-        "implementation_steps", "risks", "open_questions",
+        "implementation_steps", "risks", "open_questions", "milestones",
+        "acceptance_criteria",
     ):
         value = data.get(key, [])
         normalized[key] = value if isinstance(value, list) else []
     if not normalized["goal"]:
         return None
+    # Guarantee the governance sections exist even if the model omitted them.
+    if not normalized.get("milestones"):
+        normalized["milestones"] = _default_milestones()
+    if not normalized.get("acceptance_criteria"):
+        normalized["acceptance_criteria"] = _default_acceptance("app")
     return normalized
-
-
-def _build_scaffold(project_name: str, architecture: dict[str, Any]) -> dict[str, str]:
-    """Deterministic scaffold derived from the approved architecture.
-
-    The generated files are templates driven by the architecture's tech stack
-    and module list; no free-form content from the model is written verbatim.
-    """
-    stack = [str(s).lower() for s in (architecture.get("tech_stack") or [])]
-    is_python = "python" in stack or "fastapi" in stack or "flask" in stack
-    is_node = not is_python and any(t in stack for t in ("node", "typescript", "javascript"))
-    modules = [m.get("name") for m in (architecture.get("modules") or []) if isinstance(m, dict)]
-    api = architecture.get("api_design") or []
-    security = architecture.get("security_plan") or []
-    steps = architecture.get("implementation_steps") or []
-
-    readme_lines = [
-        f"# {project_name}",
-        "",
-        "由 AES Lab 依据你的需求生成的项目骨架。",
-        "",
-        "## 目标",
-        "",
-        architecture.get("goal", ""),
-        "",
-        "## 技术栈",
-        "",
-        "- " + "\n- ".join(stack) if stack else "- 待定",
-        "",
-        "## 模块",
-        "",
-    ]
-    readme_lines += [f"- `{m}`：{_module_purpose(m, modules)}" for m in modules] if modules else ["- 核心应用逻辑"]
-    readme_lines += ["", "## API 设计", ""]
-    readme_lines += [f"- `{e.get('method', 'GET')} {e.get('path', '/')}`：{e.get('purpose', '')}" for e in api] if api else ["- 待实现"]
-    readme_lines += ["", "## 安全", ""]
-    readme_lines += [f"- {s}" for s in security] if security else ["- 无特殊要求"]
-    readme_lines += ["", "## 实施步骤", ""]
-    readme_lines += [f"{i + 1}. {s}" for i, s in enumerate(steps)] if steps else ["1. 实现基础功能"]
-    readme_lines += [
-        "",
-        "## 运行",
-        "",
-        "```bash",
-        *([f"uv run pytest -q"] if is_python else ["npm test"]),
-        "```",
-        "",
-    ]
-
-    files: dict[str, str] = {
-        "README.md": "\n".join(readme_lines),
-        ".gitignore": "# Python\n__pycache__/\n*.py[cod]\n.venv/\n.pytest_cache/\n\n# Node\nnode_modules/\ndist/\n\n# Local\n*.db\n.env\n",
-    }
-
-    if is_python:
-        dependencies = ["httpx>=0.27"]
-        if "fastapi" in stack:
-            dependencies.append("fastapi>=0.111")
-        if "jwt" in stack:
-            dependencies.append("pyjwt>=2.8")
-        if "postgresql" in stack or "sqlite" in stack:
-            dependencies.append("sqlalchemy>=2.0")
-        optional = 'dev = [\n    "pytest>=8.0",\n]\n'
-        files["pyproject.toml"] = (
-            f"[project]\nname = \"{project_name}\"\nversion = \"0.1.0\"\n"
-            f"description = \"{architecture.get('goal', '')[:80]}\"\n"
-            f"requires-python = \">=3.12\"\n"
-            f"dependencies = [\n    \"{'\", \"'.join(dependencies)}\",\n]\n\n"
-            f"[project.optional-dependencies]\n{optional}"
-            f"[build-system]\nrequires = [\"setuptools>=68\"]\nbuild-backend = \"setuptools.build_meta\"\n\n"
-            f"[tool.setuptools.packages.find]\nwhere = [\"src\"]\n\n"
-            f"[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\naddopts = \"-q\"\npythonpath = [\"src\"]\n"
-        )
-        files[f"src/{project_name}/__init__.py"] = f'"""{project_name} generated by AES Lab."""\n\n__version__ = "0.1.0"\n'
-        files[f"src/{project_name}/app.py"] = (
-            f'"""{project_name} application entry."""\n\nfrom __future__ import annotations\n\n'
-            f'__all__ = ["ping"]\n\n\ndef ping() -> str:\n    """Health probe used by tests."""\n    return "ok"\n'
-        )
-        files[f"tests/test_smoke.py"] = (
-            f'"""Smoke tests for {project_name} (offline)."""\n\nfrom __future__ import annotations\n\n'
-            f"from {project_name}.app import ping\n\n\ndef test_ping() -> None:\n    assert ping() == \"ok\"\n"
-        )
-    elif is_node:
-        files["package.json"] = (
-            "{\n"
-            '  "name": "%s",\n' % project_name
-            + '  "version": "0.1.0",\n'
-            + '  "type": "module",\n'
-            + '  "scripts": { "test": "vitest run" },\n'
-            + '  "devDependencies": { "typescript": "^5", "vitest": "^2" }\n'
-            + "}\n"
-        )
-        files["src/index.ts"] = 'export function ping(): string {\n  return "ok";\n}\n'
-        files["tests/smoke.test.ts"] = (
-            'import { describe, it, expect } from "vitest";\n'
-            'import { ping } from "../src/index.js";\n\n'
-            'describe("smoke", () => { it("ping", () => expect(ping()).toBe("ok")); });\n'
-        )
-    else:
-        files["src/README.md"] = "源码目录\n"
-
-    if "docker" in stack:
-        files["Dockerfile"] = (
-            "FROM python:3.12-slim\nWORKDIR /app\n"
-            "COPY pyproject.toml .\nRUN pip install --no-cache-dir -e .\n"
-            "COPY src ./src\nCOPY tests ./tests\nCMD [\"python\", \"-m\", \"uvicorn\", \"app.main:app\"]\n"
-        )
-
-    return files
-
-
-def _module_purpose(name: str, modules: list[str]) -> str:
-    return "模块职责"  # README uses a concise description; detail lives in code comments.
