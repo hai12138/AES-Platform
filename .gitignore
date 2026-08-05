@@ -33,3 +33,5 @@ Thumbs.db
 # S13 dev scratch / golden-path evidence
 .pytest-tmp*/
 .reliable-gp*/
+
+.acceptance-e4/
