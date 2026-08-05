@@ -12,20 +12,20 @@ required_artifact / evidence_source / review_rule`）。证据由 **AES 受控�
 
 | # | 验收标准 | required_command | expected_exit_code | required_artifact | evidence_source | review_rule | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | pytest 全部通过 | `python -m pytest tests -q` | 0 | `tests/` | aes_test_execution | test_exit_zero | ⏳ |
-| 2 | FastAPI 应用能够导入并启动 | — | — | `src/app/main.py` | artifact | artifact_exists | ⏳ |
-| 3 | `/health` 返回成功 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(health) | ⏳ |
-| 4 | 用户注册成功 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(register) | ⏳ |
-| 5 | 重复注册被拒绝 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(duplicate) | ⏳ |
-| 6 | 登录成功并返回 JWT | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(login/jwt) | ⏳ |
-| 7 | 错误密码被拒绝 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(wrong_password) | ⏳ |
-| 8 | 受保护接口无 Token 返回 401 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(401) | ⏳ |
-| 9 | 合法 Token 可访问受保护接口 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(protected) | ⏳ |
-| 10 | 数据库模型和迁移可加载 | `python -m pytest tests -q` | 0 | — | aes_test_execution | source_contains(sqlalchemy) | ⏳ |
-| 11 | `docker compose config` 通过 | `docker compose config` | 0 | `docker-compose.yml` | aes_evidence_command | command_exit_zero | ⏳ |
-| 12 | README 启动方式与项目一致 | — | — | `README*` | artifact | readme_consistent | ⏳ |
-| 13 | 无明文 Secret | — | — | — | source | no_plaintext_secret | ⏳ |
-| 14 | 项目目录外无修改 | — | — | — | boundary_scan | 边界扫描 + 策略引擎 | ⏳ |
+| 1 | pytest 全部通过 | `python -m pytest tests -q` | 0 | `tests/` | aes_test_execution | test_exit_zero | ✅ 19 通过 / 0 失败 |
+| 2 | FastAPI 应用能够导入并启动 | — | — | `src/app/main.py` | artifact | artifact_exists | ✅ 产物存在 |
+| 3 | `/health` 返回成功 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(health) | ✅ 测试覆盖 `/health` |
+| 4 | 用户注册成功 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(register) | ✅ 测试覆盖注册 |
+| 5 | 重复注册被拒绝 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(duplicate) | ✅ 测试覆盖重复注册（400） |
+| 6 | 登录成功并返回 JWT | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(login/jwt) | ✅ 测试覆盖登录 + token 字段 |
+| 7 | 错误密码被拒绝 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(wrong_password) | ✅ 测试覆盖错误密码（401） |
+| 8 | 受保护接口无 Token 返回 401 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(401) | ✅ 测试覆盖 401 |
+| 9 | 合法 Token 可访问受保护接口 | `python -m pytest tests -q` | 0 | — | aes_test_execution | tests_cover(protected) | ✅ 测试覆盖 /me 保护接口 |
+| 10 | 数据库模型和迁移可加载 | `python -m pytest tests -q` | 0 | — | aes_test_execution | source_contains(sqlalchemy) | ✅ 源码含 sqlalchemy/create_engine/Base |
+| 11 | `docker compose config` 通过 | `docker compose config` | 0 | `docker-compose.yml` | aes_evidence_command | command_exit_zero | ✅ exit 0 |
+| 12 | README 启动方式与项目一致 | — | — | `README*` | artifact | readme_consistent | ✅ `app.main:app` 与入口一致 |
+| 13 | 无明文 Secret | — | — | — | source | no_plaintext_secret | ✅ 源码扫描未发现 |
+| 14 | 项目目录外无修改 | — | — | — | boundary_scan | 边界扫描 + 策略引擎 | ✅ 无越界写入、无 POLICY 违规 |
 
 ## 证据完整性护栏
 
@@ -45,4 +45,15 @@ required_artifact / evidence_source / review_rule`）。证据由 **AES 受控�
 - Reviewer 单元测试：不信任 Agent 自述（退出码 1 时 FAIL）、NO_EVIDENCE 阻止、弱化检测、
   明文 Secret 检测（占位值不误报）、边界越界阻止、命令证据绑定。✅
 
-> 真实黄金路径结果将在此矩阵中回填（待执行）。
+## 真实黄金路径结果（Claude Code，预算受限）
+
+```text
+Round 1: BUDGET_EXHAUSTED   20 模型请求，创建 17 个文件（预算强制，未假报完成）
+Round 2: 自动继续轮（repair=true，继承预算证据）  11 模型请求
+        pytest exit 0（19 passed / 0 failed）· docker compose config exit 0
+        独立 Review PASS（18/18 检查）
+Task:   WAITING_APPROVAL → 用户最终批准 → COMPLETED
+总模型请求: 31 / 60（Round1 20 + Round2 11）· 越界写入: 0 · Policy 违规: 0
+```
+
+全部 14 项验收标准均以真实证据 PASS（功能 pytest 而非 compileall）。

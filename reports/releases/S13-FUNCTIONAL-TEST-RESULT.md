@@ -44,7 +44,29 @@ AES 保存：实际命令、工作目录、开始/结束时间、退出码、std
 验证 Docker 配置语法有效，不依赖 Agent 声明。`test_save_multiple_test_results_per_run`
 验证 primary + 多条 evidence 命令在同一 run 内不冲突（迁移 0018 序列化 id）。
 
-## 真实黄金路径（功能 pytest）
+## 真实黄金路径（功能 pytest）✅
 
-⏳ 待执行：真实 Coding Agent（Claude Code）创建项目后，AES 独立执行
-`python -m pytest tests -q`，记录上述全部字段，结果回填此处。
+真实 Coding Agent（Claude Code 2.1.220 → DeepSeek Anthropic 兼容端点）创建完整
+FastAPI 用户认证项目；AES 独立执行 `python -m pytest tests -q`：
+
+```yaml
+command: python -m pytest tests -q
+exit_code: 0
+passed: 19
+failed: 0
+skipped: 0
+working_directory: <install>/workspace/fastapi-auth-reliable
+tree_ref: 3e2abc6e956ce6f91044c6fc482aa3e40bee91c6   # AES git baseline（Round 2）
+timed_out: false
+kind: primary
+snapshot: 运行后工作区 SHA-256 文件哈希（完整持久化）
+```
+
+证据命令 `docker compose config` 由 AES 独立执行 → exit 0（`kind=evidence`）。
+
+Round 1（预算内创建，20 请求）AES 判定 `BUDGET_EXHAUSTED`；Round 2（自动继续轮）
+AES 独立复验 pytest exit 0 → 独立 Review PASS（18/18）→ WAITING_APPROVAL →
+用户批准 → COMPLETED。
+
+`Agent reported tests passed ≠ AES verified tests passed`：AES 的 `task_test_results`
+记录是唯一完成证据，Agent 的自述从不被采纳。

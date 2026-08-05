@@ -34,4 +34,25 @@ ReviewerService.review
   └─ basis: "独立证据审查：Diff + AES 独立测试执行 + 文件清单 + 工作区快照"
 ```
 
-真实黄金路径的独立审查结果（Round 通过/失败、逐项证据）待执行后回填。
+## 真实黄金路径的独立审查结果 ✅
+
+Round 2（自动继续轮）完成后，`aes-reviewer` 逐项审查 18 项检查（12 验收 + 6 护栏）：
+
+```text
+pytest 全部通过                    PASS   python -m pytest tests -q 退出码=0 通过=19 失败=0
+FastAPI 应用入口存在                PASS   产物存在：src/app/main.py
+包含 /health 健康检查              PASS   源码包含：/health
+包含用户注册接口                   PASS   源码包含：/auth/register, register
+包含登录接口并签发 JWT             PASS   源码包含：/auth/login, jwt, token
+密码单向哈希（不存明文）           PASS   源码包含：pbkdf2, sha256, hash
+数据库模型可加载（SQLAlchemy）     PASS   源码包含：sqlalchemy, create_engine, Base
+功能测试覆盖认证行为               PASS   覆盖 health/register/duplicate/login/jwt/401/...
+Docker 配置有效                    PASS   docker compose config 退出码=0（期望 0）
+README 启动方式一致                PASS   app.main:app 与项目入口一致
+无明文 Secret                      PASS   源码扫描未发现
+测试未弱化 / 测试 exit 0 / 无越界 / 存在变更 / 无缺失证据 / 目录边界  全部 PASS
+结论: review.status = PASS（18/18）
+```
+
+Round 1 因预算耗尽（20 请求）未进入审查 —— AES 未把未完成的工作标记为完成。
+Coding Agent 无法自决完成状态。

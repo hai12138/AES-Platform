@@ -177,11 +177,11 @@ def _run_pytest(project_dir: Path) -> dict:
 
 
 def _inject_fault(project_dir: Path) -> tuple[bool, str]:
-    """Inject ONE documented real fault: login returns access_token not token."""
-    main_py = project_dir / "src" / "app" / "main.py"
-    if not main_py.exists():
-        return False, "src/app/main.py not found"
-    text = main_py.read_text(encoding="utf-8")
+    """Inject ONE documented real fault: login returns access_token not token.
+
+    Searches every python file under src/ — the login handler may live in
+    main.py or a router module such as app/auth.py.
+    """
     # Handle both quote styles and dict/return shapes the agent may have used.
     replacements = [
         ('{"token":', '{"access_token":'),
@@ -189,17 +189,20 @@ def _inject_fault(project_dir: Path) -> tuple[bool, str]:
         ('"token": token', '"access_token": token'),
         ("'token': token", "'access_token': token"),
     ]
-    new = text
-    for old, repl in replacements:
-        if old in new:
-            new = new.replace(old, repl, 1)
-            break
-    if new == text:
-        return False, "no token field found to inject the fault"
-    if new == text:
-        return False, "fault injection produced no change"
-    main_py.write_text(new, encoding="utf-8")
-    return True, "login now returns access_token instead of token"
+    sources = sorted(project_dir.glob("src/**/*.py"))
+    if not sources:
+        return False, "no src/**/*.py files found"
+    for py in sources:
+        text = py.read_text(encoding="utf-8")
+        new = text
+        for old, repl in replacements:
+            if old in new:
+                new = new.replace(old, repl, 1)
+                break
+        if new != text:
+            py.write_text(new, encoding="utf-8")
+            return True, f"login now returns access_token instead of token（{py.name}）"
+    return False, "no token field found in any src python file"
 
 
 def _copy_project(src: Path, dst: Path) -> None:

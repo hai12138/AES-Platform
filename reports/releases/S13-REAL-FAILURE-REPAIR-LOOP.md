@@ -49,8 +49,26 @@ Round 3: 移除跳过 → 全部通过 → WAITING_APPROVAL
 
 证明：既不能靠"缺证据"，也不能靠"弱化测试"蒙混过关；每一轮都继承上一轮的具体失败证据。
 
-## 受控故障实验（真实模型，独立临时工作区）
+## 受控故障实验（真实模型，独立临时工作区）✅
 
-⏳ 待执行：独立临时工作区注入一个真实可修复缺陷（登录返回字段与功能测试不符），
-AES 先独立运行 pytest 记录失败（命令/退出码/日志），再派发修复任务，Coding Agent 修复、
-AES 复验、Reviewer 复审，全部通过进入 WAITING_APPROVAL。结果回填此处。
+在独立临时工作区（`fastapi-auth-fault`，复制自已完成的可靠交付项目）执行受控故障验证：
+
+```text
+AES 注入真实可修复缺陷：登录接口返回字段从 token 改为 access_token（src/app/auth.py）
+→ AES 独立运行 pytest → exit 1（真实失败）
+   失败证据（AES 保存命令/退出码/日志）:
+     python -m pytest tests -q, exit=1
+     AssertionError: assert 'token' in {'access_token': 'eyJhbGci...', 'token_type': ...}
+→ AES 派发修复任务（继承允许路径 [**] + 失败证据 + 预算 max_rounds=3）
+→ Coding Agent 修复 src/app/auth.py（1 轮，8 模型请求）
+→ AES 独立重新执行 pytest → exit 0（19 passed / 0 failed）
+→ docker compose config → exit 0
+→ Reviewer 重新审查 → PASS（18/18）
+→ WAITING_APPROVAL → 用户批准 → COMPLETED
+```
+
+结果：真实失败被 AES 独立发现并记录证据；修复任务针对性修复；AES 复验通过；
+Reviewer 复审通过；用户最终批准。未通过删除测试、降低断言、跳过检查或改变验收标准。
+
+> 注：故障注入是受控实验的准备工作（AES 作为实验控制器在独立工作区执行），
+> 与正常产品循环中 AES 不写业务代码的边界不冲突；报告中如实记录。

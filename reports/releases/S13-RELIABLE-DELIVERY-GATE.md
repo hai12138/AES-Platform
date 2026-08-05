@@ -53,6 +53,17 @@ Coding Agent 无法自决完成：目标状态始终由 AES 判定，最终批�
 - 未修改验收标准迎合结果（验收标准绑定于任务创建时，修复轮继承原标准）
 - compileall 不作为功能完成证据（本阶段测试命令为功能 pytest）
 
-## 真实黄金路径门禁结果
+## 真实黄金路径门禁结果 ✅
 
-⏳ 待执行：真实 Coding Agent 创建项目后，门禁逐项判定结果回填此处。
+```text
+所有验收标准有证据（12/12 PASS，无 NO_EVIDENCE）   ✅
+完整测试 exit 0（AES 独立执行，19 passed/0 failed） ✅
+无 Policy Violation（Round 1/2 均无违规）          ✅
+独立 Review PASS（aes-reviewer，18/18）             ✅
+未超预算或轮次（31/60 请求，2 轮 ≤ 3）             ✅
+→ WAITING_APPROVAL ✅
+用户最终批准（decide APPROVED）→ COMPLETED         ✅
+```
+
+Round 1 命中 20 请求预算 → `BUDGET_EXHAUSTED`（未假报完成）；Round 2 自动继续轮完成
+全部验收 → WAITING_APPROVAL。Coding Agent 全程无法自决完成。
