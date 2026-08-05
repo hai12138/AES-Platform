@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build/experience-build | Out-Null
-          ./scripts/package/build_release.ps1 -Commit "${{ steps.git.outputs.commit_sha }}" *>&1 | Tee-Object -FilePath build/experience-build/build.log
+          ./scripts/package/build_release.ps1 -Commit "${{ steps.git.outputs.commit_sha }}" -Version "${{ env.PRODUCT_VERSION }}" *>&1 | Tee-Object -FilePath build/experience-build/build.log
           if ($LASTEXITCODE -ne 0) { throw "build_release.ps1 failed with exit code $LASTEXITCODE" }
 
       - name: Verify artifacts and write experience metadata
