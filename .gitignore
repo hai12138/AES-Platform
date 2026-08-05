@@ -29,3 +29,7 @@ artifacts/
 # OS
 .DS_Store
 Thumbs.db
+
+# S13 dev scratch / golden-path evidence
+.pytest-tmp*/
+.reliable-gp*/
