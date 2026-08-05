@@ -56,6 +56,17 @@ def _default_acceptance(name: str) -> list[str]:
     ]
 
 
+def _criteria_text(acceptance: list[Any]) -> str:
+    """Render acceptance criteria (plain strings OR evidence-bound dicts)."""
+    parts: list[str] = []
+    for raw in acceptance or []:
+        if isinstance(raw, dict):
+            parts.append(str(raw.get("criterion") or raw.get("text") or "").strip())
+        else:
+            parts.append(str(raw).strip())
+    return "; ".join(p for p in parts if p)
+
+
 def _default_milestones() -> list[str]:
     return [
         "搭建项目骨架与依赖清单",
@@ -289,6 +300,7 @@ class ProjectGeneratorService:
         architecture: dict[str, Any],
         target_path: str,
         execution_profile_id: str = "",
+        test_command: str = "",
     ) -> dict[str, Any]:
         """Create a CONTROLLED TASK for the approved architecture.
 
@@ -328,7 +340,7 @@ class ProjectGeneratorService:
         project = self._register_project(root, architecture)
         project_id = project["project_id"]
 
-        test_command = self._derive_test_command(architecture)
+        test_command = test_command or self._derive_test_command(architecture)
         acceptance = architecture.get("acceptance_criteria") or []
         milestones = architecture.get("milestones") or []
         first_step = (architecture.get("implementation_steps") or [""])[0]
@@ -342,7 +354,7 @@ class ProjectGeneratorService:
         ]
         api_text = ", ".join(api_pairs)
         steps_text = "; ".join(str(s) for s in (architecture.get("implementation_steps") or []))
-        acceptance_text = "; ".join(acceptance)
+        acceptance_text = _criteria_text(acceptance)
         task = self.product.e3.create_task(
             project_id=project_id,
             title=f"创建项目：{root.name}（{first_step}）",

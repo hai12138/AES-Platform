@@ -204,6 +204,15 @@ class TaskTestResultModel(Base):
     skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     stdout: Mapped[str] = mapped_column(Text, nullable=False, default="")
     stderr: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # AES-independent test-execution evidence (0018): where it ran, against
+    # which tree, whether it timed out, and a post-run workspace snapshot.
+    working_directory: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    tree_ref: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    timed_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    snapshot: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    # "primary" = the task's test command; "evidence" = a per-criterion
+    # evidence command bound to an acceptance criterion.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="primary")
     started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
 

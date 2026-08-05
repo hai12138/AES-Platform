@@ -110,6 +110,34 @@ class PolicyEngine:
                     return "global config mutation"
         return None
 
+    def validate_evidence_command(self, command: str) -> str | None:
+        """Validate a per-criterion evidence command (AES-controlled executor).
+
+        Evidence commands are bound to acceptance criteria by AES, so only a
+        small, side-effect-light set is allowed: the project's test entry point
+        (python/pytest) and read-only docker compose validation. Shell operators
+        and arbitrary programs are rejected.
+        """
+        import shlex
+
+        try:
+            argv = shlex.split(command or "")
+        except ValueError:
+            return "unparseable command"
+        if not argv:
+            return "empty command"
+        for token in argv:
+            if token in ("&&", "||", ";", "|", ">", ">>", "<", "`", "$("):
+                return f"shell operator not allowed: {token}"
+        head = argv[0]
+        if head in ("python", "python3", "pytest"):
+            return None
+        if head == "docker":
+            if argv[1:3] == ["compose", "config"]:
+                return None
+            return "only `docker compose config` is allowed"
+        return f"evidence command not allowed: {head}"
+
     def check_file_scope(
         self,
         changed_rel: str,

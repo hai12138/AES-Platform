@@ -367,6 +367,7 @@ def register_routers(app: Any, context: AppContext) -> None:
             payload.get("architecture") or {},
             str(payload.get("target_path", "")),
             str(payload.get("execution_profile_id", "")),
+            str(payload.get("test_command", "")),
         )
 
     @projects.get("/workspace")

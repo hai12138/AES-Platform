@@ -18,7 +18,7 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 # Current schema head revision. Bumped by each new stage migration
 # (0014 = S13 E2, 0015 = S13 E3, 0016 = S13 usability repair,
 #  0017 = S13 agent governance, ...).
-HEAD_REVISION = "0017"
+HEAD_REVISION = "0018"
 
 
 def _make_config(url: str) -> Config:

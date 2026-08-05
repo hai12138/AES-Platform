@@ -564,6 +564,11 @@ class E3Repository:
                     exit_code=result.get("exit_code"), passed=result.get("passed", 0),
                     failed=result.get("failed", 0), skipped=result.get("skipped", 0),
                     stdout=result.get("stdout", ""), stderr=result.get("stderr", ""),
+                    working_directory=result.get("working_directory", ""),
+                    tree_ref=result.get("tree_ref", ""),
+                    timed_out=bool(result.get("timed_out", False)),
+                    snapshot=_dumps(result.get("snapshot", {})),
+                    kind=result.get("kind", "primary"),
                     started_at=result.get("started_at", _now()),
                     completed_at=result.get("completed_at"),
                 )
@@ -577,7 +582,10 @@ class E3Repository:
             return [
                 {"command": row.command, "exit_code": row.exit_code, "passed": row.passed,
                  "failed": row.failed, "skipped": row.skipped, "stdout": row.stdout,
-                 "stderr": row.stderr, "started_at": row.started_at, "completed_at": row.completed_at}
+                 "stderr": row.stderr, "working_directory": row.working_directory,
+                 "tree_ref": row.tree_ref, "timed_out": row.timed_out,
+                 "snapshot": _loads(row.snapshot, {}), "kind": row.kind,
+                 "started_at": row.started_at, "completed_at": row.completed_at}
                 for row in rows
             ]
 

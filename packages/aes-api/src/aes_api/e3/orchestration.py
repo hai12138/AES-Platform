@@ -104,6 +104,14 @@ def git_reset_hard(root: Path) -> None:
     _git(root, "reset", "--hard", "HEAD", "-q")
 
 
+def _top_entries(path: Path) -> set[str]:
+    """Top-level entry names of a directory (used for the AES boundary scan)."""
+    try:
+        return {entry.name for entry in path.iterdir()}
+    except OSError:
+        return set()
+
+
 class _EventSink:
     def __init__(self, repo: E3Repository, run_id: str) -> None:
         self.repo = repo
@@ -580,11 +588,21 @@ class OrchestrationService:
             self.repo.update_task_status(task["task_id"], "NEEDS_REPAIR")
             current_run_id = next_run["run_id"]
 
+    @staticmethod
+    def _acceptance_text(criteria: list[Any]) -> str:
+        parts: list[str] = []
+        for raw in criteria or []:
+            if isinstance(raw, dict):
+                parts.append(str(raw.get("criterion") or raw.get("text") or "").strip())
+            else:
+                parts.append(str(raw).strip())
+        return "; ".join(p for p in parts if p)
+
     def _build_repair_goal(self, task: dict[str, Any], plan: dict[str, Any], evidence: list[dict[str, Any]], round_no: int) -> str:
         failed = [e for e in evidence if not e.get("passed")]
         failed_text = "; ".join(str(e.get("criterion", "")) for e in failed) or "验收未通过"
         scope = ", ".join(plan["files_allowed"]) or "项目目录"
-        acceptance = "; ".join((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
+        acceptance = self._acceptance_text((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
         return (
             f"第 {round_no} 轮修复：上一轮未通过独立验收审查。\n"
             f"失败验收项：{failed_text}\n"
@@ -594,7 +612,7 @@ class OrchestrationService:
         )
 
     def _build_continuation_goal(self, task: dict[str, Any], plan: dict[str, Any], round_no: int) -> str:
-        acceptance = "; ".join((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
+        acceptance = self._acceptance_text((plan.get("policy") or {}).get("acceptance_criteria") or []) or "按原计划"
         return (
             f"第 {round_no} 轮：上一轮因模型请求预算达到上限而暂停，项目文件在目录中已创建了一部分。"
             "请基于当前目录状态继续完成剩余工作（不要重新创建已存在的文件），直至满足全部验收标准。\n"
@@ -620,6 +638,9 @@ class OrchestrationService:
         working_dir = Path((repo.get_run(run_id) or {}).get("project_path") or str(source))
         baseline_hashes = file_hashes(working_dir)
         baseline_commit = git_baseline(working_dir)
+        # Boundary scan baseline: top-level entries of the parent directory, so
+        # AES can detect writes that escape the project tree.
+        parent_baseline = _top_entries(working_dir.parent)
 
         policy = ExecutionPolicy(
             working_directory=str(working_dir),
@@ -694,18 +715,27 @@ class OrchestrationService:
         elif cancel_event.is_set():
             result.status = "CANCELLED"
 
+        # AES boundary scan: any NEW top-level entry in the parent directory
+        # (beyond the project itself) means the agent wrote outside the tree.
+        outside_writes = sorted(
+            _top_entries(working_dir.parent) - parent_baseline - {working_dir.name} - {".git"}
+        )
         diff = git_diff(working_dir, baseline_commit)
         changed = git_diff_names(working_dir, baseline_commit)
         sink.emit_aes("diff_generated", CATEGORY_DIFF, f"已生成 Diff（{len(changed)} 个文件）")
+        run_payload = dict((repo.get_run(run_id) or {}).get("payload") or {})
+        run_payload["outside_writes"] = outside_writes
         repo.save_run(
             {
                 "run_id": run_id,
                 "status": result.status if result.status in ("POLICY_VIOLATION", "BUDGET_EXHAUSTED", "CANCELLED", "FAILED") else "TESTING",
                 "baseline_commit": baseline_commit,
+                "baseline_hashes": baseline_hashes,
                 "reported_model": result.reported_model,
                 "model_request_count": result.model_request_count,
                 "policy_violation": result.policy_violation,
                 "diff_summary": {"changed_files": changed, "baseline_commit": baseline_commit},
+                "payload": run_payload,
             }
         )
         repo.save_artifact(run_id, "DIFF", "changes.diff", diff)
@@ -718,26 +748,47 @@ class OrchestrationService:
                  "evidence": str(result.policy_violation or "")}
             ]}
 
-        sink.emit_aes("tests_started", CATEGORY_TEST, "正在运行客观测试")
-        test_result = self._run_tests(working_dir, plan["test_command"], sink)
-        repo.save_test_result(test_result)
+        sink.emit_aes("tests_started", CATEGORY_TEST, "正在运行客观测试（AES 独立执行）")
+        primary_result = self._run_tests(working_dir, plan["test_command"], sink, kind="primary", tree_ref=baseline_commit)
+        repo.save_test_result(primary_result)
+
+        # Per-criterion evidence commands: AES runs each bound required_command
+        # itself (never trusting the agent's self-report) and records the result.
+        acceptance = (plan.get("policy") or {}).get("acceptance_criteria") or task.get("acceptance_criteria") or []
+        evidence_results: list[dict[str, Any]] = []
+        for cmd in self._evidence_commands(acceptance):
+            if (cmd or "").strip() == (plan["test_command"] or "").strip():
+                continue  # already run as the primary test command
+            if self.policy_engine.validate_evidence_command(cmd) is not None:
+                sink.emit_aes("evidence_command_skipped", CATEGORY_TEST, f"证据命令未获批准，跳过：{cmd}", status="error")
+                continue
+            sink.emit_aes("evidence_command", CATEGORY_TEST, f"正在运行证据命令：{cmd}")
+            evidence_result = self._run_tests(working_dir, cmd, sink, kind="evidence", tree_ref=baseline_commit)
+            repo.save_test_result(evidence_result)
+            evidence_results.append(evidence_result)
+
         repo.save_run({"run_id": run_id, "status": "REVIEWING"})
 
         sink.emit_aes("review_started", CATEGORY_REVIEW, "正在执行独立证据审查")
-        acceptance = (plan.get("policy") or {}).get("acceptance_criteria") or task.get("acceptance_criteria") or []
         review = self.reviewer.review(
             goal=goal,
             acceptance_criteria=acceptance,
             diff=diff,
             changed_files=changed,
-            test_exit_code=test_result["exit_code"],
+            test_exit_code=primary_result["exit_code"],
             test_command=plan["test_command"],
             working_directory=str(working_dir),
             policy_violation=result.policy_violation,
+            test_results=list(repo.get_test_results(run_id)),
+            boundary_scan={"outside_writes": outside_writes},
         )
         review["run_id"] = run_id
         # Persist the per-criterion evidence in the checks column and the
-        # reviewer basis in detail so the UI / reports can show them.
+        # reviewer basis in detail so the UI / reports can show them. The
+        # reviewer identity rides on every check so persisted evidence always
+        # shows who judged it (aes-reviewer, never the executing agent).
+        for check in review.get("criteria", []):
+            check["reviewer"] = "aes-reviewer"
         review["checks"] = review.get("criteria", [])
         review["detail"] = review.get("basis", "")
         repo.save_review(review)
@@ -763,11 +814,28 @@ class OrchestrationService:
                 provider_api_key = self._resolve_secret(config.get("secret_ref", ""))
         return provider_base_url, provider_api_key, provider_model
 
-    def _run_tests(self, fixture_dir: Path, test_command: str, sink: Any) -> dict[str, Any]:
+    def _run_tests(
+        self,
+        fixture_dir: Path,
+        test_command: str,
+        sink: Any,
+        *,
+        kind: str = "primary",
+        tree_ref: str = "",
+    ) -> dict[str, Any]:
+        """Run a command under the AES-controlled executor and capture evidence.
+
+        The Coding Agent may run tests during development, but this record is
+        AES's own independent execution: it persists the actual command, the
+        working directory, the tree the command ran against, start/end time,
+        exit code, stdout/stderr, pytest counts, a post-run workspace snapshot
+        and whether the command timed out. `Agent reported tests passed` is
+        never used as the final evidence — this record is.
+        """
         started = datetime.now().astimezone().replace(tzinfo=None)
         import os
 
-        env = {k: v for k, v in __import__("os").environ.items()}
+        env = {k: v for k, v in os.environ.items()}
         for key in list(env):
             if key.startswith(("ANTHROPIC_", "OPENAI_", "AES_API")):
                 env.pop(key, None)
@@ -784,29 +852,66 @@ class OrchestrationService:
         elif argv and argv[0] in ("python", "python3"):
             # e.g. "python -m compileall -q src tests"
             argv = [sys.executable, *argv[1:]]
-        proc = subprocess.run(
-            argv,
-            cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=180,
-            check=False, encoding="utf-8", errors="replace",
-        )
-        output = (proc.stdout or "") + "\n" + (proc.stderr or "")
-        sink.emit_aes(
-            "tests_completed", CATEGORY_TEST,
-            "测试通过" if proc.returncode == 0 else f"测试未通过（exit {proc.returncode}）",
-            status="ok" if proc.returncode == 0 else "error",
-        )
+        timed_out = False
+        exit_code: int | None = None
+        stdout = ""
+        stderr = ""
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=180,
+                check=False, encoding="utf-8", errors="replace",
+            )
+            exit_code = proc.returncode
+            stdout = proc.stdout or ""
+            stderr = proc.stderr or ""
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            stdout = exc.stdout or ""
+            stderr = "TIMEOUT（超过 180 秒）\n" + str(getattr(exc, "stderr", None) or "")
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+        output = (stdout or "") + "\n" + (stderr or "")
+        if timed_out:
+            message = "测试超时（>180s）"
+            status = "error"
+        elif exit_code == 0:
+            message = "测试通过"
+            status = "ok"
+        else:
+            message = f"测试未通过（exit {exit_code}）"
+            status = "error"
+        sink.emit_aes("tests_completed", CATEGORY_TEST, message, status=status)
         return {
             "run_id": sink.run_id,
             "command": test_command or "pytest tests -q",
-            "exit_code": proc.returncode,
-            "passed": _parse_pytest(output, "passed"),
-            "failed": _parse_pytest(output, "failed"),
-            "skipped": _parse_pytest(output, "skipped"),
-            "stdout": proc.stdout or "",
-            "stderr": proc.stderr or "",
+            "exit_code": exit_code,
+            "passed": _parse_pytest(output, "passed") if not timed_out else 0,
+            "failed": _parse_pytest(output, "failed") if not timed_out else 0,
+            "skipped": _parse_pytest(output, "skipped") if not timed_out else 0,
+            "stdout": stdout or "",
+            "stderr": stderr or "",
+            "working_directory": str(fixture_dir),
+            "tree_ref": tree_ref,
+            "timed_out": timed_out,
+            "snapshot": file_hashes(fixture_dir),
+            "kind": kind,
             "started_at": started,
             "completed_at": datetime.now().astimezone().replace(tzinfo=None),
         }
+
+    @staticmethod
+    def _evidence_commands(acceptance: list[Any]) -> list[str]:
+        """Collect the deduplicated required_command values bound to criteria."""
+        commands: list[str] = []
+        for raw in acceptance or []:
+            if isinstance(raw, dict):
+                cmd = str(raw.get("required_command") or "").strip()
+                if cmd and cmd not in commands:
+                    commands.append(cmd)
+        return commands
 
     def _review(
         self,
