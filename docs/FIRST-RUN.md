@@ -14,25 +14,26 @@
 
 ## 1. 第一次启动时会发生什么
 
-1. 启动：双击 **AES Lab**（安装版）或便携目录下的 `aes-lab-launcher.exe`，
-   或运行 `aes ui start`；
-2. 浏览器打开 http://127.0.0.1:8766；
+1. 启动：双击 **`aes-lab.exe`**（安装版开始菜单/桌面快捷方式，或便携目录内
+   的可执行文件），或在终端运行 `aes ui start`；
+2. `aes-lab.exe` 自动启动本地后端、打开浏览器 http://127.0.0.1:8766 并保持
+   运行；启动失败时弹出消息框说明原因并给出日志路径；
 3. 首次访问进入 **Session Bootstrap** 页面：确认会话仅用于本机访问，点击
    生成会话，完成本地会话初始化；
 4. 进入 **Setup** 页面：创建本地 SQLite 数据库、注册内置 Workflow 与
    Canonical Skill、执行健康检查；
-5. 完成后进入 **首次引导（First Run Experience）** 页面，按 5 步完成第一次
-   Agent Coding：
+5. 完成后进入 **首次引导（Welcome）** 页面——**首次打开永远不会显示空的
+   仪表盘**，而是直接进入 5 步引导：
 
    ```text
-   1. 环境检测      —— 检测可用的 Agent Host
+   1. 环境检测      —— 检测可用的 Agent Host（执行器）
    2. Agent 配置    —— 创建执行配置（Host + Provider + 模型）
-   3. Provider 配置 —— 配置模型服务商（Base URL / 模型 / Key 引用）
-   4. 导入体验项目  —— 一键创建并导入示例项目（无需源码仓库）
+   3. Provider 配置 —— 配置模型服务商（Base URL / 模型 / 密钥引用）
+   4. 导入体验项目  —— 一键创建、导入并审计示例项目
    5. 执行第一次任务 —— 生成计划、批准、Agent 修改代码、测试、Review
    ```
 
-   每一步都有明确的操作入口；也可点「稍后完成」直接进入首页。
+   每一步都有明确的操作入口；也可以点「稍后完成」直接进入首页。
 
 Web 服务只监听 `127.0.0.1`，会话保存在本地内存与本地数据目录，不会发送到
 任何外部服务。
@@ -43,6 +44,33 @@ Web 服务只监听 `127.0.0.1`，会话保存在本地内存与本地数据目�
 aes setup run
 aes setup status
 ```
+
+### 1.1 5 步引导详解
+
+**1. 环境检测**：点击「检测 Host」查看可用的 Agent Host。AES 通过注册中心
+列出已注册的执行器（如 Fixture / Generic Command / Claude Code 等），并检测
+本机是否可用。
+
+**2. Agent 配置**：点击「配置执行配置」创建执行配置。执行配置把“哪个执行器 +
+哪个模型服务 + 什么预算”组合成一份可复用配置（见
+[EXECUTION-PROFILES.md](EXECUTION-PROFILES.md)）。
+
+**3. Provider 配置**：点击「配置 Provider」填入 Base URL、模型 ID 与密钥
+引用（如 `env:ANTHROPIC_AUTH_TOKEN`）。密钥只以引用形式保存，调用时才解析，
+界面不显示明文。
+
+**4. 导入体验项目**：点击「开始示例体验」一键完成“创建工作区副本 → 导入 →
+路径校验 → 审计 → 打开结果”（见 [EXAMPLE-WORKFLOW.md](EXAMPLE-WORKFLOW.md)）。
+
+**5. 执行第一次任务**：进入任务页，新建任务 → 生成计划 → 批准计划 → 启动
+任务 → 查看事件 / Diff / 测试 / Review / 报告。
+
+### 1.2 如何关闭 / 重新打开引导
+
+* **关闭**：在引导页点「稍后完成（进入首页）」。AES 会在本地数据中记录
+  “已跳过引导”，之后进入首页仪表盘；
+* **重新打开**：在首页（Dashboard）点击「开始首次引导」（尚未导入项目时），
+  或直接在浏览器访问 http://127.0.0.1:8766/welcome。
 
 ## 2. 默认监听地址和端口
 
@@ -70,7 +98,7 @@ aes system health
 | --- | --- |
 | `data` | 数据库文件与业务数据 |
 | `config` | 配置目录（本版本 CLI 默认不读取独立配置文件，目录保留） |
-| `logs` | 日志 |
+| `logs` | 日志（含 `launcher.log` 与 `backend.log`） |
 | `cache` | 缓存 |
 | `artifacts` | 工件（审计报告、评估产物等） |
 | `backups` | 备份 |
@@ -102,6 +130,9 @@ aes system health
 * Installer：`%LOCALAPPDATA%\AES-Lab\Data\logs`；
 * Portable：`<便携目录>\data\logs`；
 * 源码模式：`~/.aes\logs`。
+
+其中 `launcher.log` 记录启动器生命周期，`backend.log` 记录后端与产品日志；
+双击入口启动失败时弹出的消息框会给出日志路径。
 
 收集诊断信息：
 
@@ -148,7 +179,7 @@ aes ui stop
 ```
 
 会向运行中的服务进程发送终止信号并清理运行时锁。便携版使用
-`aes-lab ui stop`。
+`aes-lab ui stop`。双击启动的窗口在关闭浏览器后即可退出。
 
 ## 11. 如何重新启动
 
@@ -156,7 +187,7 @@ aes ui stop
 aes ui start
 ```
 
-启动后打开浏览器：`aes ui open`。
+启动后打开浏览器：`aes ui open`。也可以再次双击 `aes-lab.exe`。
 
 ## 12. 如何备份
 
@@ -225,8 +256,9 @@ aes-lab ui stop
 ## 相关文档
 
 * [快速开始（中文）](QUICKSTART.zh-CN.md)
-* [Claude Code + Xiaomi MiMo 接入](CLAUDE-CODE-MIMO-SETUP.md)
 * [示例体验流程](EXAMPLE-WORKFLOW.md)
+* [执行配置](EXECUTION-PROFILES.md)
+* [兼容性示例：Claude Code + Xiaomi MiMo 接入](CLAUDE-CODE-MIMO-SETUP.md)
 * [故障排查](TROUBLESHOOTING.md)
 * [备份与恢复](operations/backup-and-restore.md)
 * [卸载](operations/uninstall.md)

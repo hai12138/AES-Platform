@@ -13,10 +13,22 @@ import {
 
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "APPROVED", "REJECTED"]);
 
-function RunView({ run }: { run: TaskRun }) {
+function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
   const [expanded, setExpanded] = useState(false);
-  const running = !TERMINAL.has(run.status) && run.status === "RUNNING";
+  const [busy, setBusy] = useState("");
+  const running = run.status === "RUNNING";
+  const terminal = TERMINAL.has(run.status);
   const violation = run.policy_violation && Object.keys(run.policy_violation).length > 0;
+
+  async function cancel() {
+    setBusy("cancel");
+    try {
+      await api.e3CancelRun(run.run_id);
+      onReload();
+    } finally {
+      setBusy("");
+    }
+  }
 
   return (
     <Card className="mt-4" title={`运行 ${run.run_id}`}>
@@ -40,7 +52,21 @@ function RunView({ run }: { run: TaskRun }) {
         <dd className="mono">{(run.diff_summary?.changed_files ?? []).join(", ") || "—"}</dd>
       </dl>
 
-      {running && <InfoBanner>任务正在执行，事件实时更新中…</InfoBanner>}
+      {running && (
+        <>
+          <InfoBanner>任务正在执行，事件实时更新中…</InfoBanner>
+          <div className="actions" style={{ marginTop: "0.5rem" }}>
+            <button className="btn btn-sm btn-ghost" onClick={() => void cancel()} disabled={busy === "cancel"}>
+              {busy === "cancel" ? "取消中…" : "取消任务"}
+            </button>
+          </div>
+        </>
+      )}
+      {terminal && run.status !== "COMPLETED" && (
+        <div className="actions" style={{ marginTop: "0.5rem" }}>
+          <span className="hint">执行未成功。可点击任务下方的「再次运行」重试。</span>
+        </div>
+      )}
       {violation && (
         <div className="error-banner">
           <p>
@@ -303,6 +329,11 @@ export function TaskDetail() {
               <li key={index}>{step}</li>
             ))}
           </ol>
+          <InfoBanner className="mt-2">
+            {plan.status !== "APPROVED"
+              ? "批准计划 = 确认文件范围、测试命令与预算。未经批准，AES 不会启动 Agent 或修改任何代码。"
+              : "计划已批准。点击「启动任务」后才会按执行配置启动 Agent Host 修改代码。"}
+          </InfoBanner>
           <div className="actions">
             {plan.status !== "APPROVED" ? (
               <button className="btn btn-primary" onClick={() => void approvePlan()} disabled={busy === "approve"}>
@@ -324,7 +355,7 @@ export function TaskDetail() {
         task.runs.map((runSummary) => {
           const full = runs[runSummary.run_id];
           return full ? (
-            <RunView key={runSummary.run_id} run={full} />
+            <RunView key={runSummary.run_id} run={full} onReload={reload} />
           ) : (
             <Loading key={runSummary.run_id} text="加载运行记录…" />
           );
@@ -359,6 +390,13 @@ export function TaskDetail() {
                     }}
                   >
                     查看报告
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => void startRun()}
+                    disabled={busy === "run"}
+                  >
+                    {busy === "run" ? "启动中…" : "再次运行"}
                   </button>
                 </div>
               );

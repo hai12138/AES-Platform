@@ -186,9 +186,13 @@ exe_aes = EXE(
     entitlements_file=None,
 )
 
+# The unified double-click entry is the windowed desktop launcher: it starts
+# the local backend, opens the browser and keeps running. Building it with
+# console=False means double-clicking never flashes a console and never exits
+# silently (failures surface as a message box with the log path).
 exe_aes_lab = EXE(
     pyz,
-    analysis.scripts,
+    launcher_analysis.scripts,
     [],
     exclude_binaries=True,
     name="aes-lab",
@@ -196,7 +200,7 @@ exe_aes_lab = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -204,6 +208,8 @@ exe_aes_lab = EXE(
     entitlements_file=None,
 )
 
+# Backward-compatible alias for any existing shortcut that targeted the old
+# launcher name; identical code path to aes-lab.exe.
 exe_aes_lab_launcher = EXE(
     pyz,
     launcher_analysis.scripts,

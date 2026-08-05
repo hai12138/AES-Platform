@@ -95,6 +95,10 @@ class TaskModel(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     goal: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="DRAFT")
+    # Per-task file scope / test command chosen at creation (0016).
+    files_allowed: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    files_forbidden: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    test_command: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 

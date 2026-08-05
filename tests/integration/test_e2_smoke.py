@@ -56,6 +56,16 @@ def _bootstrap_setup(base_url: str) -> None:
         headers={"Content-Type": "application/json", "Origin": base_url, "x-csrf-token": csrf},
     )
     opener.open(req).read()
+    # This smoke test exercises the dashboard -> import -> audit -> review loop.
+    # The first-run welcome guide is a precondition for a fresh install and
+    # redirects the root route, so dismiss onboarding (DB state, shared with the
+    # browser session) before asserting the dashboard.
+    req = urllib.request.Request(
+        f"{base_url}/api/v1/experience/onboarding/dismiss",
+        data=b"{}",
+        headers={"Content-Type": "application/json", "Origin": base_url, "x-csrf-token": csrf},
+    )
+    opener.open(req).read()
 
 
 def test_e2_smoke_project_audit_review(tmp_path: Path) -> None:

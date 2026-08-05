@@ -43,15 +43,23 @@ export function Projects() {
       {!loading && !error && data && (
         <>
           <div className="actions">
-            <Link className="btn btn-primary" to="/projects/import">
-              导入项目
+            <Link className="btn btn-primary" to="/projects/create">
+              创建新项目
+            </Link>
+            <Link className="btn btn-secondary" to="/projects/import">
+              导入已有项目
             </Link>
           </div>
 
           {data.projects.length === 0 ? (
-            <EmptyState title="还没有导入任何项目" icon="📁">
-              <p className="muted">导入一个本地项目目录以开始 Audit 与 Review。</p>
+            <EmptyState title="还没有任何项目" icon="📁">
+              <p className="muted">
+                用自然语言创建新项目，或导入一个本地项目目录，开始 Audit 与 Review。
+              </p>
               <p className="mt-2">
+                <Link className="btn btn-primary" to="/projects/create">
+                  创建新项目
+                </Link>{" "}
                 <Link className="btn btn-secondary" to="/projects/import">
                   导入项目
                 </Link>

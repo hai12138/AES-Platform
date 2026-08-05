@@ -49,8 +49,9 @@ def test_create_demo_project_materializes_and_imports(authed, harness) -> None:
     authed["post"]("/api/v1/setup/run", {})
     created = authed["post"]("/api/v1/experience/demo-project", {}).json()["project"]
     assert created["project_id"]
-    # The demo files were materialized in the data dir.
-    demo_root = harness["services"].dirs.data / "experience-demo"
+    # The demo files were materialized in the user WORKSPACE (outside the AES
+    # data dir) so the project is importable and auditable.
+    demo_root = harness["services"].dirs.workspace / "experience-demo"
     assert (demo_root / "src" / "aes_demo" / "client.py").exists()
     assert (demo_root / "tests" / "test_client.py").exists()
     # The demo client intentionally lacks an explicit timeout.

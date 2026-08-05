@@ -41,6 +41,17 @@ class ProductDirs:
     def redact(self, value: str) -> str:
         return _PATH_PATTERN.sub("[PATH]", value)
 
+    @property
+    def workspace(self) -> Path:
+        """User workspace directory (sibling of the AES data dir).
+
+        AES-generated projects (the experience demo, natural-language scaffold
+        projects) are materialized here so they live OUTSIDE the AES data
+        directory and can be imported and audited normally. Users may also
+        place their own projects anywhere else on disk.
+        """
+        return self.data.parent / "workspace"
+
 
 def resolve_dirs(
     *,

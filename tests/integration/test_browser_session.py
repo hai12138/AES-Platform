@@ -76,10 +76,17 @@ def test_fresh_browser_first_access_and_setup_flow(tmp_path: Path) -> None:
             page.wait_for_timeout(1200)
             body = page.inner_text("body")
             assert "首页" in body or "AES Lab" in body or "正在初始化本地会话" in body
-            # After bootstrap completes, the E2 dashboard must be reachable.
+            # First-run must never land on an empty dashboard: the root route
+            # redirects to the 5-step welcome guide.
             page.wait_for_timeout(2500)
             body = page.inner_text("body")
-            assert "首页" in body, f"dashboard not reached; body={body[:200]}"
+            assert "欢迎使用 AES Lab" in body, f"welcome guide not shown; body={body[:200]}"
+            assert "环境检测" in body and "执行第一次任务" in body
+            # Dismiss onboarding through the UI so the dashboard becomes reachable.
+            page.locator("button:has-text('稍后完成')").first.click()
+            page.wait_for_timeout(1500)
+            body = page.inner_text("body")
+            assert "首页" in body, f"dashboard not reached after dismiss; body={body[:200]}"
             assert "工作区状态" in body or "初始化工作区" in body or "项目数" in body
             cookies = page.context.cookies()
             session_cookie = next(

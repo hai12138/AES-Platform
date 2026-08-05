@@ -292,7 +292,16 @@ class OrchestrationService:
 
     # ---------------------------------------------------------------- tasks
 
-    def create_task(self, project_id: str, title: str, goal: str) -> dict[str, Any]:
+    def create_task(
+        self,
+        project_id: str,
+        title: str,
+        goal: str,
+        *,
+        files_allowed: list[str] | None = None,
+        files_forbidden: list[str] | None = None,
+        test_command: str = "",
+    ) -> dict[str, Any]:
         if not project_id or not title or not goal:
             raise TaskError("TASK_INCOMPLETE", "项目、标题与目标必填")
         task = {
@@ -301,6 +310,9 @@ class OrchestrationService:
             "title": title,
             "goal": goal,
             "status": "DRAFT",
+            "files_allowed": files_allowed or DEFAULT_ALLOWED_FILES,
+            "files_forbidden": files_forbidden or DEFAULT_FORBIDDEN_FILES,
+            "test_command": test_command or "pytest tests -q",
         }
         self.repo.create_task(task)
         return self.get_task(task["task_id"])
@@ -311,11 +323,23 @@ class OrchestrationService:
             raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
         plan = self.repo.get_plan(f"plan-{task_id}")
         runs = self.repo.list_runs(task_id)
-        # The UI renders file scope and test command from the plan; surface
-        # them on the task as well (defaults until a plan exists).
-        files_allowed = plan["files_allowed"] if plan else DEFAULT_ALLOWED_FILES
-        files_forbidden = plan["files_forbidden"] if plan else DEFAULT_FORBIDDEN_FILES
-        test_command = plan["test_command"] if plan else "pytest tests -q"
+        # File scope / test command chosen at creation take priority; the plan
+        # (when present) carries the approved scope; defaults as last resort.
+        files_allowed = (
+            task.get("files_allowed") or plan["files_allowed"]
+            if plan
+            else task.get("files_allowed") or DEFAULT_ALLOWED_FILES
+        )
+        files_forbidden = (
+            task.get("files_forbidden") or plan["files_forbidden"]
+            if plan
+            else task.get("files_forbidden") or DEFAULT_FORBIDDEN_FILES
+        )
+        test_command = (
+            task.get("test_command") or plan["test_command"]
+            if plan
+            else task.get("test_command") or "pytest tests -q"
+        )
         return {
             **task,
             "plan": plan,
@@ -334,15 +358,19 @@ class OrchestrationService:
             raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
         profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
         max_requests = profile["max_model_requests"] if profile else 20
+        # Scope chosen at task creation is authoritative for the plan.
+        files_allowed = task.get("files_allowed") or DEFAULT_ALLOWED_FILES
+        files_forbidden = task.get("files_forbidden") or DEFAULT_FORBIDDEN_FILES
+        test_command = task.get("test_command") or "pytest tests -q"
         plan = {
             "plan_id": f"plan-{task_id}",
             "task_id": task_id,
             "goal": task["goal"],
             "assumptions": ["任务在专用 Fixture 工作区执行", "只修改允许文件，越界立即终止", "测试离线运行"],
             "steps": ["复制项目到专用工作区并建立 baseline", "启动 Agent Host 执行", "监控文件范围与模型预算", "生成 Diff 并运行测试", "AES 结果审查"],
-            "files_allowed": DEFAULT_ALLOWED_FILES,
-            "files_forbidden": DEFAULT_FORBIDDEN_FILES,
-            "test_command": "pytest tests -q",
+            "files_allowed": files_allowed,
+            "files_forbidden": files_forbidden,
+            "test_command": test_command,
             "risk_level": "MEDIUM",
             "estimated_model_requests": max_requests,
             "rollback_strategy": "git reset --hard baseline",
@@ -578,9 +606,16 @@ class OrchestrationService:
             if key.startswith(("ANTHROPIC_", "OPENAI_", "AES_API")):
                 env.pop(key, None)
         env["PYTHONPATH"] = str(fixture_dir / "src")
+        # Run the plan's test command (a project's own test entry point) with
+        # the project environment, never a hardcoded `pytest tests -q`.
+        import shlex
+
+        argv = shlex.split(test_command or "pytest tests -q")
+        if argv and argv[0] == "pytest":
+            argv = [sys.executable, "-m", "pytest", *argv[1:]]
         proc = subprocess.run(
-            [sys.executable, "-m", "pytest", "tests", "-q"],
-            cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=120,
+            argv,
+            cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=180,
             check=False, encoding="utf-8", errors="replace",
         )
         output = (proc.stdout or "") + "\n" + (proc.stderr or "")
@@ -591,7 +626,7 @@ class OrchestrationService:
         )
         return {
             "run_id": sink.run_id,
-            "command": "pytest tests -q",
+            "command": test_command or "pytest tests -q",
             "exit_code": proc.returncode,
             "passed": _parse_pytest(output, "passed"),
             "failed": _parse_pytest(output, "failed"),
@@ -616,9 +651,13 @@ class OrchestrationService:
             {"name": "tests_passed", "passed": test_result["exit_code"] == 0, "detail": f"exit {test_result['exit_code']}"},
             {"name": "no_secret_leak", "passed": self.redactor.redact(diff) == diff, "detail": "Diff 未包含凭据"},
         ]
+        # Experience demo projects carry an explicit-timeout goal; check it only
+        # when the demo client actually exists in the fixture (generic projects
+        # are reviewed purely on scope/tests/secrets).
         client = fixture_dir / "src" / "aes_demo" / "client.py"
-        client_text = client.read_text(encoding="utf-8") if client.exists() else ""
-        checks.append({"name": "explicit_timeout", "passed": "timeout=" in client_text, "detail": "客户端需显式超时"})
+        if client.exists():
+            client_text = client.read_text(encoding="utf-8")
+            checks.append({"name": "explicit_timeout", "passed": "timeout=" in client_text, "detail": "客户端需显式超时"})
         status = "PASS" if all(c["passed"] for c in checks) else "REVIEW_REQUIRED"
         return {"run_id": run_id, "status": status, "checks": checks, "detail": "全部检查通过" if status == "PASS" else "存在需人工判断的检查项"}
 

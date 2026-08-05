@@ -23,7 +23,10 @@ export function ProjectImport() {
       push("ok", "项目已导入");
       navigate(`/projects/${project.project_id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "导入失败");
+      const message = err instanceof Error ? err.message : "导入失败";
+      setError(message);
+      const hint = (err as { hint?: string }).hint;
+      if (hint) setError(`${message}\n\n${hint}`);
     } finally {
       setBusy("");
     }
@@ -43,19 +46,57 @@ export function ProjectImport() {
     }
   }
 
+  async function startDemoExperience() {
+    setBusy("demo-experience");
+    setError("");
+    try {
+      const result = await api.demoExperience();
+      push("ok", "示例项目已创建、导入并完成审计");
+      navigate(`/audits/${result.audit.audit_id}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "体验流程失败";
+      setError(message);
+      const hint = (err as { hint?: string }).hint;
+      if (hint) setError(`${message}\n\n${hint}`);
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <div className="content-inner">
-      <h1 className="page-title">导入项目</h1>
-      <p className="page-subtitle">创建一个体验项目，或导入本地项目目录</p>
+      <h1 className="page-title">创建或导入项目</h1>
+      <p className="page-subtitle">用自然语言创建新项目、一键开始示例体验，或导入本地项目目录</p>
 
-      <Card title="体验项目（推荐）" className="mb-4">
+      <Card title="创建新项目（自然语言）" className="mb-4">
         <p className="muted">
-          如果你还没有自己的项目，AES 可以为你创建一个示例项目：一个最小的
-          Python HTTP 客户端，内含一个「设置显式超时」的体验任务。
+          描述你的项目（例如“创建一个 Python FastAPI 项目，包含登录、JWT、
+          PostgreSQL、Docker 和基础测试”），AES 先生成可审查的架构方案，
+          你批准后才创建项目并导入。
         </p>
         <div className="actions" style={{ marginTop: "0.75rem" }}>
-          <button className="btn btn-primary" onClick={() => void createDemo()} disabled={busy !== ""}>
-            {busy === "demo" ? "创建中…" : "创建体验项目"}
+          <Link className="btn btn-primary" to="/projects/create">
+            创建新项目
+          </Link>
+        </div>
+      </Card>
+
+      <Card title="开始示例体验" className="mb-4">
+        <p className="muted">
+          一键完成：创建示例项目副本 → 导入 AES → 校验路径 → 运行 Audit →
+          打开结果。示例项目是一个最小 Python HTTP 客户端，内含一个
+          「设置显式超时」的体验任务。
+        </p>
+        <div className="actions" style={{ marginTop: "0.75rem" }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => void startDemoExperience()}
+            disabled={busy !== ""}
+          >
+            {busy === "demo-experience" ? "体验中…" : "开始示例体验"}
+          </button>
+          <button className="btn btn-ghost" onClick={() => void createDemo()} disabled={busy !== ""}>
+            {busy === "demo" ? "创建中…" : "仅创建并导入"}
           </button>
         </div>
       </Card>

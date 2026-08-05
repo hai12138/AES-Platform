@@ -1,22 +1,27 @@
-# Claude Code + Xiaomi MiMo 接入
+# 兼容性示例：Claude Code + Xiaomi MiMo 接入
 
-本页说明如何在 AES Lab 1.0.0-rc.4 体验构建中真实接入 Claude Code 与
-Xiaomi MiMo。
+> 本页是一份**兼容性示例**：Claude Code 是 Agent Host（执行器）适配器示例，
+> Xiaomi MiMo 是 Provider Profile（模型服务资料）示例。AES Lab 是通用 Agent
+> 开发治理平台，二者都不是默认选择，也不是专用方案——同机制可接入任意
+> Agent Host 与任意 OpenAI 兼容模型服务。
+
+本页说明如何在 AES Lab 1.0.0-rc.4 体验构建中，把 Claude Code 与 Xiaomi MiMo
+作为一组真实可用的兼容组合接入平台。
 
 ## 角色与边界
 
 ```text
-Claude Code    = 实际 Host（执行任务、调用工具、运行测试）
-Xiaomi MiMo    = 本次体验使用的模型服务（Anthropic 兼容 API）
+Claude Code    = 兼容示例 Host（执行任务、调用工具、运行测试）
+Xiaomi MiMo    = 兼容示例模型服务（Anthropic 兼容 API）
 AES Lab        = 项目级计划、约束、执行证据与审查流程
 ```
 
 三者各司其职：
 
-* **Claude Code** 是运行在项目目录里的 Coding Agent Host；
+* **Claude Code** 是运行在项目目录里的一个 Coding Agent Host 适配器示例；
 * **Xiaomi MiMo** 通过 Claude Code 支持的 Anthropic 兼容端点提供模型推理；
-* **AES Lab** 通过项目级集成（Skill、MCP、托管指令块）约束 Claude Code 的
-  行为，并负责计划、执行证据与审查。
+* **AES Lab** 通过项目级集成（Skill、MCP、托管指令块）约束 Host 的行为，
+  并负责计划、执行证据与审查。
 
 ## 真实支持能力说明（重要）
 

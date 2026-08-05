@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PRODUCT_VERSION: "1.0.0-rc.4-E3"
+  PRODUCT_VERSION: "1.0.0-rc.4-U1"
 
 jobs:
   experience-build-windows:
@@ -140,10 +140,10 @@ jobs:
           - Status: NON_STABLE_EXPERIENCE_BUILD (not a release)
 
           Artifacts:
-          - AES-Lab-v1.0.0-rc.4-E3-Experience-Windows-Installer
-          - AES-Lab-v1.0.0-rc.4-E3-Experience-Windows-Portable
-          - AES-Lab-v1.0.0-rc.4-E3-Experience-Metadata
-          - AES-Lab-v1.0.0-rc.4-E3-Experience-Build-Log
+          - AES-Lab-v1.0.0-rc.4-U1-Experience-Windows-Installer
+          - AES-Lab-v1.0.0-rc.4-U1-Experience-Windows-Portable
+          - AES-Lab-v1.0.0-rc.4-U1-Experience-Metadata
+          - AES-Lab-v1.0.0-rc.4-U1-Experience-Build-Log
           "@
           [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text, [System.Text.UTF8Encoding]::new($false))
 
@@ -151,7 +151,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: AES-Lab-v1.0.0-rc.4-E3-Experience-Build-Log
+          name: AES-Lab-v1.0.0-rc.4-U1-Experience-Build-Log
           path: build/experience-build/build.log
           if-no-files-found: warn
           retention-days: 7
@@ -160,7 +160,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: AES-Lab-v1.0.0-rc.4-E3-Experience-Metadata
+          name: AES-Lab-v1.0.0-rc.4-U1-Experience-Metadata
           path: dist/experience-metadata
           if-no-files-found: error
           retention-days: 7
@@ -169,7 +169,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: AES-Lab-v1.0.0-rc.4-E3-Experience-Windows-Installer
+          name: AES-Lab-v1.0.0-rc.4-U1-Experience-Windows-Installer
           path: dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-setup.exe
           if-no-files-found: error
           retention-days: 7
@@ -178,7 +178,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: AES-Lab-v1.0.0-rc.4-E3-Experience-Windows-Portable
+          name: AES-Lab-v1.0.0-rc.4-U1-Experience-Windows-Portable
           path: dist/AES-Lab-${{ env.PRODUCT_VERSION }}-win-x64-portable.zip
           if-no-files-found: error
           retention-days: 7

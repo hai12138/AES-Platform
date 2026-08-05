@@ -342,6 +342,9 @@ class E3Repository:
                     id=task["task_id"], task_id=task["task_id"],
                     project_id=task["project_id"], title=task.get("title", ""),
                     goal=task.get("goal", ""), status=task.get("status", "DRAFT"),
+                    files_allowed=_dumps(task.get("files_allowed", [])),
+                    files_forbidden=_dumps(task.get("files_forbidden", [])),
+                    test_command=task.get("test_command", ""),
                     created_at=now, updated_at=now,
                 )
             )
@@ -354,6 +357,9 @@ class E3Repository:
             return {
                 "task_id": row.task_id, "project_id": row.project_id,
                 "title": row.title, "goal": row.goal, "status": row.status,
+                "files_allowed": _loads(row.files_allowed, []),
+                "files_forbidden": _loads(row.files_forbidden, []),
+                "test_command": row.test_command,
                 "created_at": row.created_at, "updated_at": row.updated_at,
             }
 
@@ -364,7 +370,10 @@ class E3Repository:
                 query = query.where(TaskModel.project_id == project_id)
             return [
                 {"task_id": row.task_id, "project_id": row.project_id, "title": row.title,
-                 "goal": row.goal, "status": row.status, "created_at": row.created_at}
+                 "goal": row.goal, "status": row.status,
+                 "files_allowed": _loads(row.files_allowed, []),
+                 "files_forbidden": _loads(row.files_forbidden, []),
+                 "test_command": row.test_command, "created_at": row.created_at}
                 for row in session.scalars(query).all()
             ]
 

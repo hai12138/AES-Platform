@@ -315,6 +315,86 @@ export interface TaskRun {
   diff: string;
 }
 
+// ---- S13 Usability Repair: config center / review guidance / creation ------
+
+export interface ConfigItem {
+  key: string;
+  group: string;
+  zh_name: string;
+  english_field: string;
+  description: string;
+  purpose: string;
+  required: boolean;
+  default: string;
+  example: string;
+  risk: string;
+  applies_when: string;
+  type: string;
+  value: unknown;
+  value_label?: string;
+  options: Array<{ value: string; label: string }>;
+  page_href: string;
+  configured?: boolean;
+  capabilities?: Record<string, boolean>;
+}
+
+export interface ConfigGroup {
+  key: string;
+  zh_name: string;
+  description: string;
+  items: ConfigItem[];
+}
+
+export interface ConfigPreset {
+  preset_id: string;
+  zh_name: string;
+  description: string;
+  applies_to: string[];
+}
+
+export interface ConfigCatalog {
+  groups: ConfigGroup[];
+  product_version: string;
+  presets: ConfigPreset[];
+  secret_policy: string;
+}
+
+export interface ReviewActionGuidance {
+  what_happens: string[];
+  next_steps: string[];
+  undo: string;
+}
+
+export interface ReviewGuidance {
+  approve: ReviewActionGuidance;
+  reject: ReviewActionGuidance;
+  never_automatic: string;
+}
+
+export interface ArchitectureProposal {
+  architecture: {
+    goal: string;
+    tech_stack: string[];
+    modules: Array<{ name: string; purpose: string }>;
+    directory_structure: string[];
+    data_models: Array<{
+      name: string;
+      fields: Array<{ name: string; type: string; description: string }>;
+    }>;
+    api_design: Array<{ method: string; path: string; purpose: string }>;
+    security_plan: string[];
+    testing_plan: string[];
+    deployment_plan: string[];
+    implementation_steps: string[];
+    risks: Array<{ risk: string; mitigation: string }>;
+    open_questions: string[];
+  };
+  source: "model" | "template";
+  reason: string;
+  provider_type?: string;
+  profile_id?: string;
+}
+
 const API_BASE = "/api/v1";
 
 function csrfToken(): string {
@@ -330,6 +410,7 @@ export class ApiError extends Error {
     message: string,
     public traceId = "",
     public code = "",
+    public hint = "",
   ) {
     super(message);
   }
@@ -351,15 +432,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     let message = `request failed with status ${response.status}`;
     let code = "";
+    let hint = "";
     try {
       const body = (await response.json()) as {
         error?: string;
         code?: string;
         trace_id?: string;
+        hint?: string;
       };
       message = body.error ?? message;
       code = body.code ?? "";
-      throw new ApiError(response.status, message, body.trace_id ?? "", code);
+      hint = body.hint ?? "";
+      throw new ApiError(response.status, message, body.trace_id ?? "", code, hint);
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(response.status, message);
@@ -472,6 +556,9 @@ export const api = {
     project_id: string;
     title: string;
     goal: string;
+    files_allowed?: string[];
+    files_forbidden?: string[];
+    test_command?: string;
   }) => request<{ task: CodeTask }>("/e3/tasks", { method: "POST", body: JSON.stringify(payload) }),
   e3GetTask: (taskId: string) =>
     request<{ task: CodeTask }>(`/e3/tasks/${encodeURIComponent(taskId)}`),
@@ -526,4 +613,35 @@ export const api = {
         body: JSON.stringify({ finding_id: findingId, decision, note }),
       },
     ),
+  reviewGuidance: (auditId: string) =>
+    request<{ guidance: ReviewGuidance }>(`/audits/${encodeURIComponent(auditId)}/review-guidance`),
+  createFixTask: (auditId: string, findingIds: string[]) =>
+    request<{ task: CodeTask; actionable: string[] }>(
+      `/audits/${encodeURIComponent(auditId)}/fix-task`,
+      { method: "POST", body: JSON.stringify({ finding_ids: findingIds }) },
+    ),
+
+  // ---- S13 Usability Repair: config center + demo experience + creation -----
+  settingsCatalog: () => request<ConfigCatalog>("/settings/catalog"),
+
+  demoExperience: () =>
+    request<{ project: Project; audit: Audit; hint: string }>("/experience/demo-experience", {
+      method: "POST",
+      body: "{}",
+    }),
+
+  projectGenerate: (prompt: string, executionProfileId = "") =>
+    request<ArchitectureProposal>("/projects/generate", {
+      method: "POST",
+      body: JSON.stringify({ prompt, execution_profile_id: executionProfileId }),
+    }),
+  projectCreate: (prompt: string, architecture: Record<string, unknown>, targetPath: string) =>
+    request<{ project: Project & { generated_files?: string[] }; task: CodeTask }>(
+      "/projects/create",
+      {
+        method: "POST",
+        body: JSON.stringify({ prompt, architecture, target_path: targetPath }),
+      },
+    ),
+  projectWorkspace: () => request<{ workspace: string }>("/projects/workspace"),
 };

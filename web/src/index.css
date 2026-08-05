@@ -675,3 +675,85 @@ a.link {
 a.link:hover {
   text-decoration: underline;
 }
+
+/* ------------------------------------------------------- S13 usability repair */
+
+.config-item {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+}
+
+.config-item:last-child {
+  border-bottom: none;
+}
+
+.config-item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.config-item-head h4 {
+  margin: 0;
+}
+
+.config-item-tags {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.config-english {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.config-desc {
+  margin: 0.25rem 0;
+}
+
+.config-item-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+
+.config-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.config-meta {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 6px;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+.preset-card {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  padding: var(--space-3);
+}
+
+.preset-card h4 {
+  margin: 0 0 0.25rem;
+}
+
+.arch-section {
+  margin-top: var(--space-3);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

@@ -5,6 +5,7 @@ import { api, type OnboardingStatus } from "./api/client";
 import { Dashboard } from "./pages/Dashboard";
 import { Projects } from "./pages/Projects";
 import { ProjectImport } from "./pages/ProjectImport";
+import { ProjectCreate } from "./pages/ProjectCreate";
 import { ProjectDetail } from "./pages/ProjectDetail";
 import { Audits } from "./pages/Audits";
 import { AuditDetail } from "./pages/AuditDetail";
@@ -32,6 +33,9 @@ function Sidebar() {
         <NavLink to="/projects" end>
           项目
         </NavLink>
+        <NavLink to="/projects/create" end>
+          创建项目
+        </NavLink>
         <NavLink to="/audits" end>
           审计
         </NavLink>
@@ -39,16 +43,16 @@ function Sidebar() {
           任务
         </NavLink>
         <NavLink to="/hosts" end>
-          Hosts
+          Agent Host
         </NavLink>
         <NavLink to="/providers" end>
-          Providers
+          Model Provider
         </NavLink>
         <NavLink to="/execution-profiles" end>
           执行配置
         </NavLink>
         <NavLink to="/settings" end>
-          设置与诊断
+          配置中心
         </NavLink>
       </nav>
     </aside>
@@ -110,6 +114,7 @@ function Shell() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/projects/import" element={<ProjectImport />} />
+            <Route path="/projects/create" element={<ProjectCreate />} />
             <Route path="/projects/:projectId" element={<ProjectDetail />} />
             <Route path="/audits" element={<Audits />} />
             <Route path="/audits/:auditId" element={<AuditDetail />} />

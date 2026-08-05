@@ -205,13 +205,14 @@ _STACK_HINTS = {
 
 
 class ExperienceError(Exception):
-    """A user-facing E2 failure with a stable error code."""
+    """A user-facing E2 failure with a stable error code and an actionable hint."""
 
-    def __init__(self, code: str, message: str, status: int = 400) -> None:
+    def __init__(self, code: str, message: str, status: int = 400, hint: str = "") -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
+        self.hint = hint
 
 
 class E2Service:
@@ -253,10 +254,19 @@ class E2Service:
             raise ExperienceError("PROJECT_PATH_NOT_READABLE", "无读取权限")
         if self._is_forbidden_root(path):
             raise ExperienceError(
-                "PROJECT_PATH_FORBIDDEN", "不允许导入系统、用户主目录或应用目录"
+                "PROJECT_PATH_FORBIDDEN",
+                "不允许导入系统、用户主目录或应用目录",
+                hint="请选择一个独立的项目目录（例如 C:\\Users\\你\\projects\\my-project），"
+                "AES 不会修改你的源码，只读取并建立清单。",
             )
         if self._is_within_aes_dirs(path):
-            raise ExperienceError("PROJECT_PATH_AES_DATA", "不允许导入 AES 数据目录")
+            raise ExperienceError(
+                "PROJECT_PATH_AES_DATA",
+                "该项目位于 AES 安装/数据目录内，不允许直接导入",
+                hint="原因：导入 AES 自身目录会绕过目录边界保护，可能导致审计扫描自身。"
+                "解决：把项目复制到独立目录（例如 C:\\Users\\你\\projects\\my-project），"
+                "或使用「创建体验项目 / 创建新项目」让 AES 在工作区为你生成项目。",
+            )
         existing = self.inspector_repo.get_project_by_path(str(path))
         if existing is not None:
             raise ExperienceError(
@@ -286,6 +296,13 @@ class E2Service:
 
     def _is_within_aes_dirs(self, path: Path) -> bool:
         dirs = self.product.dirs
+        # The user workspace is the designated importable/auditable area (AES
+        # materializes demo and scaffold projects there); never treat it as an
+        # AES internal directory even though it may sit under the install root
+        # in dev/test layouts.
+        workspace = getattr(dirs, "workspace", None)
+        if workspace is not None and (path == workspace or path.is_relative_to(workspace)):
+            return False
         protected = [
             dirs.install,
             dirs.data,
@@ -320,9 +337,19 @@ class E2Service:
         the originally validated boundary.
         """
         if self._is_forbidden_root(path):
-            raise ExperienceError("PROJECT_PATH_FORBIDDEN", "项目路径现在是系统/应用目录，拒绝扫描")
+            raise ExperienceError(
+                "PROJECT_PATH_FORBIDDEN",
+                "项目路径现在是系统/应用目录，拒绝扫描",
+                hint="原因：项目目录在导入后被移动或替换成了系统/应用目录。"
+                "解决：移除该项目后重新导入一个独立目录。",
+            )
         if self._is_within_aes_dirs(path):
-            raise ExperienceError("PROJECT_PATH_AES_DATA", "项目路径现在是 AES 数据目录，拒绝扫描")
+            raise ExperienceError(
+                "PROJECT_PATH_AES_DATA",
+                "项目路径现在是 AES 数据目录，拒绝扫描",
+                hint="原因：项目位于 AES 安装/数据目录内，为保护目录边界而拒绝审计。"
+                "解决：将项目复制到独立目录（如 C:\\Users\\你\\projects\\...）后重新导入。",
+            )
 
     # ---------------------------------------------------------------- import
 
@@ -535,6 +562,81 @@ class E2Service:
         )
         return {"decision": saved, "review": self.get_review(audit_id)}
 
+    # ------------------------------------------------------- review guidance
+
+    def review_guidance(self) -> dict[str, Any]:
+        """Explain what Approve / Reject mean, so a decision is never a
+        meaningless status flip (S13 Usability Repair §4).
+
+        AES only records the user's decision here; it never modifies code, never
+        starts an Agent and never creates tasks on its own. Both outcomes keep
+        every Finding and its evidence.
+        """
+        return {
+            "approve": {
+                "what_happens": [
+                    "记录你的决策（该发现项标记为「已批准」）。",
+                    "该发现项从「待处理」中移除。",
+                    "AES 不会自动修改任何代码，也不会自动启动 Agent。",
+                ],
+                "next_steps": [
+                    "创建一个修复任务：AES 会把已批准发现项汇总为任务目标，"
+                    "生成计划、经你批准后由 Agent Host 修改代码。",
+                    "或者直接进入 Agent 执行：在任务页面创建任务并走「计划→批准→执行」流程。",
+                ],
+                "undo": "可以随时在审查页对该发现项重新决策（重新批准或拒绝），状态会更新。",
+            },
+            "reject": {
+                "what_happens": [
+                    "记录你的拒绝原因（该发现项标记为「已拒绝」）。",
+                    "该发现项标记为不执行，不再出现在待处理列表中。",
+                    "Findings 与证据原样保留，可供复核。",
+                ],
+                "next_steps": [
+                    "无需进一步操作：该发现项不会被纳入修复任务。",
+                    "若误拒绝，可在此重新决策。",
+                ],
+                "undo": "拒绝只是记录，不会删除证据；随时可以重新处理。",
+            },
+            "never_automatic": (
+                "未经计划确认，AES 不会自动修改代码或启动 Agent。"
+                "所有代码变更都发生在任务流程中：先生成计划→你批准计划→才执行。"
+            ),
+        }
+
+    def create_fix_task(self, audit_id: str, finding_ids: list[str]) -> dict[str, Any]:
+        """Turn approved findings into a repair task (no execution yet).
+
+        The task is created with a goal summarizing the approved findings; the
+        user still has to generate the plan and approve it before any Agent
+        executes. Unapproved / auto-resolved findings are skipped.
+        """
+        review = self.get_review(audit_id)
+        by_id = {f["finding_id"]: f for f in review["findings"]}
+        selected = [by_id[fid] for fid in finding_ids if fid in by_id]
+        actionable = [f for f in selected if f["requires_action"] and f["decision"] == "APPROVED"]
+        if not actionable:
+            raise ExperienceError(
+                "FIX_TASK_NO_FINDINGS",
+                "没有可纳入修复任务的已批准发现项",
+                hint="请先在审查页批准至少一个需要处理的发现项，然后再创建修复任务。",
+            )
+        e3 = self.product.e3
+        titles = "；".join(f["title"] for f in actionable)
+        files = sorted({f["file_path"] for f in actionable if f["file_path"]})
+        allowed = files or ["src", "tests"]
+        task = e3.create_task(
+            project_id=review["project_id"],
+            title=f"修复审计 {audit_id} 的 {len(actionable)} 个已批准发现项",
+            goal=(
+                f"修复以下已批准的审计发现项：\n{titles}\n\n"
+                f"来源审计：{audit_id}\n"
+                "请在允许的文件范围内修改，补充或更新测试，并确保测试通过。"
+            ),
+            files_allowed=allowed,
+        )
+        return {"task": task, "actionable": [f["finding_id"] for f in actionable]}
+
     # -------------------------------------------------------------- dashboard
 
     def dashboard(self) -> dict[str, Any]:
@@ -685,15 +787,25 @@ class E2Service:
         return {"status": "ok", "dismissed": True}
 
     def create_demo_project(self) -> dict[str, Any]:
-        """Materialize the experience demo project into the user data dir and
+        """Materialize the experience demo project into the user workspace and
         import it. This is what a downloaded user does for the '导入体验项目'
         step without needing the source repository.
 
-        The demo is generated by AES with a fixed, known file set, so it is
-        imported directly (bypassing the user-path validation that forbids
-        importing AES data directories).
+        The demo is generated by AES with a fixed, known file set. It lives in
+        the workspace directory (outside the AES data dir), so it can be audited
+        normally. AES-generated projects are imported directly (bypassing the
+        user-path validation that forbids importing AES data directories).
         """
-        demo_root = self.product.dirs.data / "experience-demo"
+        workspace = self.product.dirs.workspace
+        workspace.mkdir(parents=True, exist_ok=True)
+        demo_root = workspace / "experience-demo"
+
+        existing = self.inspector_repo.get_project_by_path(str(demo_root))
+        if existing is not None:
+            # The demo already exists under this path: refresh its record and
+            # return it (idempotent — a repeated click never duplicates it).
+            return self.refresh_project(existing["project_id"])
+
         self._write_demo(demo_root)
         inspector = InspectorService(self.inspector_repo)
         result = inspector.inspect(str(demo_root))
@@ -705,6 +817,21 @@ class E2Service:
             root_path=str(demo_root),
         )
         return self.get_project(project_id)
+
+    def start_demo_experience(self) -> dict[str, Any]:
+        """One-click demo experience: create copy -> import -> validate path ->
+        run Audit -> return the audit for review.
+
+        This is what the '开始示例体验' button does, so a fresh user goes from
+        zero to a reviewable Audit in one action.
+        """
+        project = self.create_demo_project()
+        audit = self.create_audit(project["project_id"])
+        return {
+            "project": project,
+            "audit": audit,
+            "hint": "示例项目已创建、导入并通过路径校验；审计已完成，可进入审查。",
+        }
 
     def _write_demo(self, root: Path) -> None:
         files: dict[str, str] = {

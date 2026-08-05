@@ -12,9 +12,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from aes_api.config_center import ConfigCenterService
 from aes_api.context import AppContext
 from aes_api.e3.orchestration import TaskError
 from aes_api.experience import E2Service, ExperienceError, open_path
+from aes_api.project_generator import ProjectGenerationError, ProjectGeneratorService
 from aes_api.security import ALLOWED_HOSTS, CSRF_COOKIE, SESSION_COOKIE
 from aes_api.version import PRODUCT_VERSION, SCHEMA_VERSION, WEB_ASSET_VERSION
 
@@ -54,9 +56,18 @@ def _paginate(items: list[Any], page: int, page_size: int) -> dict[str, Any]:
 def register_routers(app: Any, context: AppContext) -> None:
     services = context.services
     e2 = E2Service(services)
+    generator = ProjectGeneratorService(services)
+    config_center = ConfigCenterService(services)
 
     @app.exception_handler(ExperienceError)
     async def experience_error_handler(_request: Request, exc: ExperienceError) -> Any:
+        return JSONResponse(
+            {"error": exc.message, "code": exc.code, "hint": exc.hint},
+            status_code=exc.status,
+        )
+
+    @app.exception_handler(ProjectGenerationError)
+    async def generation_error_handler(_request: Request, exc: ProjectGenerationError) -> Any:
         return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
 
     @app.exception_handler(TaskError)
@@ -214,6 +225,11 @@ def register_routers(app: Any, context: AppContext) -> None:
         project = e2.create_demo_project()
         return {"project": project}
 
+    @experience.post("/demo-experience")
+    def experience_demo_experience() -> dict[str, Any]:
+        """One-click demo experience: create copy -> import -> validate -> audit."""
+        return e2.start_demo_experience()
+
     app.include_router(experience)
 
     # ---- generic registries (list/get) -----------------------------------
@@ -291,6 +307,14 @@ def register_routers(app: Any, context: AppContext) -> None:
         )
         return result
 
+    @audits.get("/{audit_id}/review-guidance")
+    def audit_review_guidance(audit_id: str) -> dict[str, Any]:
+        return {"guidance": e2.review_guidance()}
+
+    @audits.post("/{audit_id}/fix-task")
+    def audit_review_fix_task(audit_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return e2.create_fix_task(audit_id, list(payload.get("finding_ids", [])))
+
     app.include_router(audits)
 
     evaluations = APIRouter(prefix="/api/v1/evaluations", tags=["evaluations"])
@@ -323,6 +347,31 @@ def register_routers(app: Any, context: AppContext) -> None:
     def projects_import(payload: dict[str, Any]) -> dict[str, Any]:
         project = e2.import_project(str(payload.get("path", "")))
         return {"project": project}
+
+    # NOTE: literal routes (/generate, /create, /workspace) MUST be declared
+    # before the {project_id} captures below, or FastAPI would treat the literal
+    # segment as a project_id and 404 the natural-language endpoints.
+    @projects.post("/generate")
+    def project_generate(payload: dict[str, Any]) -> dict[str, Any]:
+        """Natural-language architecture proposal (no files written yet)."""
+        return generator.generate_architecture(
+            str(payload.get("prompt", "")),
+            str(payload.get("execution_profile_id", "")),
+        )
+
+    @projects.post("/create")
+    def project_create(payload: dict[str, Any]) -> dict[str, Any]:
+        """Create a project from an approved architecture (writes files now)."""
+        return generator.create_project(
+            str(payload.get("prompt", "")),
+            payload.get("architecture") or {},
+            str(payload.get("target_path", "")),
+            str(payload.get("execution_profile_id", "")),
+        )
+
+    @projects.get("/workspace")
+    def project_workspace() -> dict[str, Any]:
+        return {"workspace": generator.workspace()}
 
     @projects.get("/{project_id}")
     def project_get(project_id: str) -> dict[str, Any]:
@@ -452,6 +501,11 @@ def register_routers(app: Any, context: AppContext) -> None:
     @settings.get("")
     def settings_list() -> dict[str, Any]:
         return {"settings": services.repository.list_product_settings()}
+
+    @settings.get("/catalog")
+    def settings_catalog() -> dict[str, Any]:
+        """Productized configuration center: grouped, Chinese-labelled items."""
+        return config_center.catalog()
 
     @settings.post("/open-logs")
     def settings_open_logs() -> dict[str, Any]:

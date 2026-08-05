@@ -25,6 +25,20 @@ export function Welcome() {
     }
   }
 
+  async function runDemoExperience() {
+    setBusy("project");
+    try {
+      const result = await api.demoExperience();
+      push("ok", "示例项目已创建、导入并完成审计");
+      reload();
+      navigate(`/audits/${result.audit.audit_id}`);
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "开始示例体验失败");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function dismiss() {
     setBusy("dismiss");
     try {
@@ -64,13 +78,24 @@ export function Welcome() {
                 </p>
                 <div className="actions" style={{ marginTop: "0.75rem" }}>
                   {step.key === "project" ? (
-                    <button
-                      className="btn btn-sm btn-primary"
-                      onClick={() => void runDemoProject()}
-                      disabled={busy === "project" || step.done}
-                    >
-                      {busy === "project" ? "创建中…" : step.done ? "已导入" : "创建体验项目"}
-                    </button>
+                    <>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        onClick={() => void runDemoExperience()}
+                        disabled={busy === "project" || step.done}
+                      >
+                        {busy === "project" ? "体验中…" : step.done ? "已体验" : "开始示例体验"}
+                      </button>
+                      {!step.done && (
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => void runDemoProject()}
+                          disabled={busy !== ""}
+                        >
+                          仅创建并导入
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <button
                       className="btn btn-sm btn-secondary"

@@ -131,13 +131,16 @@ def test_e3_smoke_fixture(tmp_path: Path) -> None:
             page = browser.new_page()
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
-            # Settings: generic Agent Host / Model Provider section renders.
+            # Settings: the productized Configuration Center renders with the
+            # generic Agent Host / Model Provider / Execution Profile groups.
             page.goto(f"{base}/settings", wait_until="networkidle", timeout=30000)
             page.wait_for_timeout(1500)
             body = page.inner_text("body")
-            assert "Agent Host 与 Model Provider" in body
-            assert "管理 Agent Hosts" in body
-            assert "管理 Model Providers" in body
+            assert "配置中心" in body
+            assert "Agent Host" in body
+            assert "Model Provider" in body
+            assert "Execution Profile" in body
+            assert "推荐预设" in body
 
             # Tasks list.
             page.goto(f"{base}/tasks", wait_until="networkidle", timeout=30000)

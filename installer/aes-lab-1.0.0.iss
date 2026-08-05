@@ -48,7 +48,7 @@ SetupLogging=yes
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\aes-lab-launcher.exe
+UninstallDisplayIcon={app}\aes-lab.exe
 UninstallDisplayName={#AppName} {#AppVersion}
 CloseApplications=no
 ChangesEnvironment=no
@@ -69,8 +69,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "data,*.log"
 
 [Icons]
-Name: "{autoprograms}\AES Lab\AES Lab"; Filename: "{app}\aes-lab-launcher.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
-Name: "{autodesktop}\AES Lab"; Filename: "{app}\aes-lab-launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\AES Lab\AES Lab"; Filename: "{app}\aes-lab.exe"; WorkingDir: "{app}"; Tasks: startmenuicon
+Name: "{autodesktop}\AES Lab"; Filename: "{app}\aes-lab.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [UninstallDelete]
 ; Remove the runtime-generated data-dir pointer (not tracked by [Files]);
@@ -119,7 +119,10 @@ var
   Params: String;
 begin
   Result := False;
-  AppExe := ExpandConstant('{app}\aes-lab.exe');
+  // aes-lab.exe is the windowed desktop launcher (opens the browser and stays
+  // running), so the post-install health verification uses the CLI entry
+  // aes.exe instead of launching the GUI during setup.
+  AppExe := ExpandConstant('{app}\aes.exe');
   Params := 'system health --install-root "' + DataDirPage.Values[0] + '"';
   Log('verify exe: ' + AppExe);
   if FileExists(AppExe) then
