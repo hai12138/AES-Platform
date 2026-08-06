@@ -93,6 +93,9 @@ class ProviderConnectionModel(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Model-usage role: planning | review | coding | any
     purpose: Mapped[str] = mapped_column(String(32), nullable=False, default="any")
+    # An explicitly "allowed untested" connection counts as configured for
+    # first-run onboarding even before a successful connection test (0020).
+    allow_untested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_test_result: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
@@ -113,6 +116,10 @@ class ExecutionProfileModel(Base):
     provider_control_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="HOST_MANAGED")
     max_model_requests: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
     allow_paid_overage: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Editable + versioned (0020): enabled flag and a bump-on-edit version.
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
     policy: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
@@ -133,6 +140,11 @@ class TaskModel(Base):
     # Governance fields (0017): acceptance criteria + max repair rounds.
     acceptance_criteria: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     max_rounds: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    # Lifecycle (0020): archive/void states + the origin task for a clone.
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    void_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parent_task_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
@@ -184,6 +196,17 @@ class TaskRunModel(Base):
     model_request_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     policy_violation: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     diff_summary: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    # Frozen execution-profile snapshot + preflight results (0020): later
+    # profile edits never change running/historical tasks.
+    profile_snapshot: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    preflight: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    # Lifecycle metadata (0020).
+    cancelled_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    cancelled_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    voided: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    void_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    voided_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime)
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime)
     payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")

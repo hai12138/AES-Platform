@@ -73,6 +73,9 @@ export function Welcome() {
             {onboarding.steps.map((step, index) => (
               <Card key={step.key} title={`${index + 1}. ${step.label}`}>
                 <p className="muted">{step.description}</p>
+                {step.detail && !step.done && (
+                  <p className="hint" style={{ marginTop: "0.25rem" }}>{step.detail}</p>
+                )}
                 <p style={{ marginTop: "0.5rem" }}>
                   <Badge label={step.done ? "已完成" : "待完成"} tone={step.done ? "ok" : "info"} />
                 </p>

@@ -137,9 +137,9 @@ def test_e3_smoke_fixture(tmp_path: Path) -> None:
             page.wait_for_timeout(1500)
             body = page.inner_text("body")
             assert "配置中心" in body
-            assert "Agent Host" in body
-            assert "Model Provider" in body
-            assert "Execution Profile" in body
+            assert "Coding Agent 执行器" in body
+            assert "模型服务" in body
+            assert "执行方案" in body
             assert "推荐预设" in body
 
             # Tasks list.
@@ -154,7 +154,7 @@ def test_e3_smoke_fixture(tmp_path: Path) -> None:
             assert "执行计划" in body
             assert "批准计划" in body or "启动任务" in body
             assert run_id in body
-            assert "事件" in body
+            assert "执行时间线" in body
             assert "独立证据审查" in body
             assert "PASS" in body or "REVIEW" in body or "通过" in body
 

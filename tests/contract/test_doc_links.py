@@ -21,6 +21,7 @@ def _broken_links(root: Path) -> list[tuple[Path, str]]:
             or "build" in path.parts
             or ".tools" in path.parts
             or any(part.startswith(".pytest-tmp") or part.startswith(".reliable-gp")
+                   or part.startswith(".acceptance-") or part.startswith(".execution-")
                    for part in path.parts)
         ):
             continue

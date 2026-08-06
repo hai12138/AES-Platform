@@ -324,6 +324,38 @@ export function Review() {
               <p className="finding-recommendation">建议：{finding.recommendation}</p>
             )}
             {finding.note && <p className="muted">备注：{finding.note}</p>}
+            {(finding.attempts?.length ?? 0) > 0 && (
+              <p className="muted">
+                修复尝试历史：{" "}
+                {finding.attempts!.map((attempt) => (
+                  <Link key={attempt.task_id} className="link" to={`/tasks/${attempt.task_id}`}>
+                    Attempt {attempt.attempt_no}
+                  </Link>
+                )).reduce<React.ReactNode[]>((acc, node, i) => {
+                  if (i > 0) acc.push(" · ");
+                  acc.push(node);
+                  return acc;
+                }, [])}
+              </p>
+            )}
+            {finding.task_id && (
+              <div className="actions" style={{ margin: "0.25rem 0 0" }}>
+                <Link className="btn btn-sm btn-ghost" to={`/tasks/${finding.task_id}`}>
+                  查看关联任务 {finding.task_id}
+                </Link>
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    void api.e3VoidTask(finding.task_id!, "审查页作废失败任务").then(() => {
+                      push("ok", "关联失败任务已作废（Finding 已释放，可重新生成修复任务）");
+                      reload();
+                    }).catch((err) => push("err", err instanceof Error ? err.message : "作废失败"));
+                  }}
+                >
+                  作废失败任务（释放 Finding）
+                </button>
+              </div>
+            )}
             <div className="finding-actions">
               <button
                 className="btn btn-sm btn-secondary"

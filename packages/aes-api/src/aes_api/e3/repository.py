@@ -295,6 +295,7 @@ class E3Repository:
                         enabled=connection.get("enabled", True),
                         is_default=connection.get("is_default", False),
                         purpose=connection.get("purpose", "any"),
+                        allow_untested=connection.get("allow_untested", False),
                         last_test_result=_dumps(connection.get("last_test_result", {})),
                         created_at=connection.get("created_at", now),
                         updated_at=now,
@@ -304,7 +305,7 @@ class E3Repository:
             else:
                 for key in ("name", "provider_type", "profile_id", "base_url", "model",
                             "secret_ref", "request_timeout", "status", "enabled",
-                            "is_default", "purpose"):
+                            "is_default", "purpose", "allow_untested"):
                     if key in connection:
                         setattr(existing, key, connection[key])
                 existing.updated_at = now
@@ -331,6 +332,7 @@ class E3Repository:
                 "enabled": row.enabled,
                 "is_default": row.is_default,
                 "purpose": row.purpose,
+                "allow_untested": row.allow_untested,
                 "last_test_result": _loads(row.last_test_result, {}),
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
@@ -356,6 +358,7 @@ class E3Repository:
                     "enabled": row.enabled,
                     "is_default": row.is_default,
                     "purpose": row.purpose,
+                    "allow_untested": row.allow_untested,
                     "last_test_result": _loads(row.last_test_result, {}),
                     "updated_at": row.updated_at,
                 }
@@ -390,10 +393,45 @@ class E3Repository:
                     provider_control_mode=profile.get("provider_control_mode", "HOST_MANAGED"),
                     max_model_requests=profile.get("max_model_requests", 20),
                     allow_paid_overage=profile.get("allow_paid_overage", False),
+                    enabled=profile.get("enabled", True),
+                    version=profile.get("version", 1),
+                    updated_at=profile.get("updated_at") or _now(),
                     policy=_dumps(profile.get("policy", {})),
                     created_at=_now(),
                 )
             )
+
+    def update_execution_profile(self, profile_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+        """Apply an edit and bump the version (0020). Returns the updated row."""
+        with self.handle.session() as session:
+            row = session.get(ExecutionProfileModel, profile_id)
+            if row is None:
+                return None
+            for key in ("name", "host_type", "provider_type", "provider_profile",
+                        "provider_connection_id", "model", "provider_control_mode",
+                        "max_model_requests", "allow_paid_overage", "enabled", "policy"):
+                if key in updates:
+                    setattr(row, key, updates[key])
+            row.version = int(getattr(row, "version", 1) or 1) + 1
+            row.updated_at = _now()
+            # Build the return dict from the row INSIDE the same session (a
+            # separate session would read the pre-commit state).
+            return {
+                "profile_id": row.profile_id,
+                "name": row.name,
+                "host_type": row.host_type,
+                "provider_type": row.provider_type,
+                "provider_profile": row.provider_profile,
+                "provider_connection_id": row.provider_connection_id,
+                "model": row.model,
+                "provider_control_mode": row.provider_control_mode,
+                "max_model_requests": row.max_model_requests,
+                "allow_paid_overage": row.allow_paid_overage,
+                "enabled": row.enabled,
+                "version": row.version,
+                "updated_at": row.updated_at,
+                "policy": _loads(row.policy, {}),
+            }
 
     def get_execution_profile(self, profile_id: str) -> dict[str, Any] | None:
         with self.handle.session() as session:
@@ -411,6 +449,9 @@ class E3Repository:
                 "provider_control_mode": row.provider_control_mode,
                 "max_model_requests": row.max_model_requests,
                 "allow_paid_overage": row.allow_paid_overage,
+                "enabled": row.enabled,
+                "version": row.version,
+                "updated_at": row.updated_at,
                 "policy": _loads(row.policy, {}),
             }
 
@@ -434,8 +475,31 @@ class E3Repository:
                     "provider_control_mode": row.provider_control_mode,
                     "max_model_requests": row.max_model_requests,
                     "allow_paid_overage": row.allow_paid_overage,
+                    "enabled": row.enabled,
+                    "version": row.version,
+                    "updated_at": row.updated_at,
                 }
                 for row in rows
+            ]
+
+    def delete_execution_profile(self, profile_id: str) -> bool:
+        with self.handle.session() as session:
+            row = session.get(ExecutionProfileModel, profile_id)
+            if row is None:
+                return False
+            session.delete(row)
+            return True
+
+    def list_tasks_using_profile(self, profile_id: str) -> list[dict[str, Any]]:
+        """Tasks whose plan/run froze a snapshot of this profile (0020)."""
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(TaskRunModel).where(TaskRunModel.profile_snapshot.like(f'%"{profile_id}"%'))
+            ).all()
+            task_ids = sorted({r.task_id for r in rows})
+            return [
+                {"task_id": tid, "profile_id": profile_id}
+                for tid in task_ids
             ]
 
     # ---------------------------------------------------------------- tasks
@@ -453,6 +517,10 @@ class E3Repository:
                     test_command=task.get("test_command", ""),
                     acceptance_criteria=_dumps(task.get("acceptance_criteria", [])),
                     max_rounds=task.get("max_rounds", 3),
+                    archived=task.get("archived", False),
+                    voided=task.get("voided", False),
+                    void_reason=task.get("void_reason", ""),
+                    parent_task_id=task.get("parent_task_id", ""),
                     created_at=now, updated_at=now,
                 )
             )
@@ -470,8 +538,19 @@ class E3Repository:
                 "test_command": row.test_command,
                 "acceptance_criteria": _loads(row.acceptance_criteria, []),
                 "max_rounds": row.max_rounds,
+                "archived": row.archived, "voided": row.voided,
+                "void_reason": row.void_reason, "parent_task_id": row.parent_task_id,
                 "created_at": row.created_at, "updated_at": row.updated_at,
             }
+
+    def update_task_fields(self, task_id: str, updates: dict[str, Any]) -> None:
+        with self.handle.session() as session:
+            row = session.get(TaskModel, task_id)
+            if row is not None:
+                for key in ("status", "archived", "voided", "void_reason", "parent_task_id"):
+                    if key in updates:
+                        setattr(row, key, updates[key])
+                row.updated_at = _now()
 
     def list_tasks(self, project_id: str = "") -> list[dict[str, Any]]:
         with self.handle.session() as session:
@@ -561,6 +640,14 @@ class E3Repository:
                         model_request_count=run.get("model_request_count", 0),
                         policy_violation=_dumps(run.get("policy_violation", {})),
                         diff_summary=_dumps(run.get("diff_summary", {})),
+                        profile_snapshot=_dumps(run.get("profile_snapshot", {})),
+                        preflight=_dumps(run.get("preflight", [])),
+                        cancelled_reason=run.get("cancelled_reason", ""),
+                        cancelled_by=run.get("cancelled_by", ""),
+                        voided=run.get("voided", False),
+                        void_reason=run.get("void_reason", ""),
+                        voided_by=run.get("voided_by", ""),
+                        voided_at=run.get("voided_at"),
                         started_at=run.get("started_at"), completed_at=run.get("completed_at"),
                         payload=_dumps(run.get("payload", {})),
                     )
@@ -568,10 +655,12 @@ class E3Repository:
             else:
                 # Partial update: only provided fields change.
                 for key in ("status", "baseline_commit", "reported_model", "model_request_count",
-                            "started_at", "completed_at"):
+                            "started_at", "completed_at", "cancelled_reason", "cancelled_by",
+                            "voided", "void_reason", "voided_by", "voided_at"):
                     if key in run:
                         setattr(existing, key, run[key])
-                for json_key in ("baseline_hashes", "policy_violation", "diff_summary", "payload"):
+                for json_key in ("baseline_hashes", "policy_violation", "diff_summary",
+                                 "payload", "profile_snapshot", "preflight"):
                     if json_key in run:
                         setattr(existing, json_key, _dumps(run[json_key]))
 
@@ -592,6 +681,12 @@ class E3Repository:
                 "model_request_count": row.model_request_count,
                 "policy_violation": _loads(row.policy_violation, {}),
                 "diff_summary": _loads(row.diff_summary, {}),
+                "profile_snapshot": _loads(row.profile_snapshot, {}),
+                "preflight": _loads(row.preflight, []),
+                "cancelled_reason": row.cancelled_reason,
+                "cancelled_by": row.cancelled_by,
+                "voided": row.voided, "void_reason": row.void_reason,
+                "voided_by": row.voided_by, "voided_at": row.voided_at,
                 "started_at": row.started_at, "completed_at": row.completed_at,
                 "payload": _loads(row.payload, {}),
             }

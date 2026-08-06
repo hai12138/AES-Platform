@@ -80,13 +80,28 @@ _DEFAULT_FIXTURE_EVENTS: list[dict] = [
 ]
 
 
+def _hidden_flags() -> int:
+    """Windows subprocess creation flags for a hidden window (S13 §7): the
+    Installer/Portable build must not flash terminal windows for background
+    Host / test / tool processes. stdout/stderr stay captured via pipes."""
+    if os.name == "nt":
+        try:
+            return subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+        except AttributeError:
+            pass
+    return 0
+
+
 def _terminate_proc(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
     if os.name == "nt":
+        # /T terminates the whole process tree (S13 §3: cancel must fully stop
+        # the Host and any child processes).
         subprocess.run(
             ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
             capture_output=True, timeout=10, check=False,
+            creationflags=_hidden_flags(),
         )
     else:
         proc.terminate()
@@ -245,7 +260,7 @@ class CommandAgentHost:
         try:
             proc = subprocess.run(
                 [exe, "--version"], capture_output=True, text=True, timeout=10, check=False,
-                encoding="utf-8", errors="replace",
+                encoding="utf-8", errors="replace", creationflags=_hidden_flags(),
             )
             version = (proc.stdout or proc.stderr or "").strip()
         except (OSError, subprocess.SubprocessError):
@@ -306,6 +321,7 @@ class CommandAgentHost:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
+            creationflags=_hidden_flags(),
         )
         return _CmdHandle(self, execution, proc, event_sink)
 
@@ -435,7 +451,7 @@ class ClaudeCodeAgentHost(CommandAgentHost):
         try:
             proc = subprocess.run(
                 [exe, "--version"], capture_output=True, text=True, timeout=15, check=False,
-                encoding="utf-8", errors="replace",
+                encoding="utf-8", errors="replace", creationflags=_hidden_flags(),
             )
             version = (proc.stdout or proc.stderr or "").strip()
         except (OSError, subprocess.SubprocessError):

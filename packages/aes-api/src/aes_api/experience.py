@@ -495,6 +495,7 @@ class E2Service:
     def get_review(self, audit_id: str) -> dict[str, Any]:
         audit = self.get_audit(audit_id)
         decisions = self.product.validator.get_review_decisions(audit_id)
+        attempts = self.product.validator.get_finding_attempts(audit_id)
         findings: list[dict[str, Any]] = []
         for finding in audit["findings"]:
             decision = decisions.get(finding["finding_id"])
@@ -523,6 +524,7 @@ class E2Service:
                     "note": decision["note"] if decision else "",
                     "task_id": finding.get("task_id"),
                     "fix_task_status": finding.get("fix_task_status", ""),
+                    "attempts": attempts.get(finding["finding_id"], []),
                 }
             )
         requires_action_count = sum(1 for f in findings if f["requires_action"])
@@ -714,6 +716,14 @@ class E2Service:
             "already_linked": [f for f in actionable if f.get("task_id")],
         }
 
+    # A linked task releases its Findings back into the governance loop when it
+    # reaches a terminal FAILED/CANCELLED/VOIDED state (S13 §4). ACTIVE/RUNNING
+    # and COMPLETED tasks keep the association.
+    RELEASABLE_TASK_STATUS = {
+        "FAILED", "CANCELLED", "VOIDED", "FAILED_CONFIGURATION",
+        "FAILED_PRECHECK", "BUDGET_EXHAUSTED", "POLICY_VIOLATION",
+    }
+
     def create_fix_task(
         self,
         audit_id: str,
@@ -726,29 +736,45 @@ class E2Service:
     ) -> dict[str, Any]:
         """Turn approved findings into a repair task (no execution yet).
 
-        The task is created with a goal summarizing the approved findings; the
-        user still has to generate the plan and approve it before any Agent
-        executes. Unapproved / auto-resolved findings are skipped. Findings
-        already linked to an existing task are NOT duplicated (idempotent).
+        - findings with no current task OR whose current task is
+          FAILED/CANCELLED/VOIDED -> create a NEW attempt (unlock).
+        - findings whose current task is ACTIVE/RUNNING or COMPLETED -> keep the
+          association (never duplicated).
+        - full attempt history is preserved (Finding -> attempt 1 -> attempt 2).
         """
         review = self.get_review(audit_id)
         actionable = self._approved_findings(audit_id, finding_ids)
         e3 = self.product.e3
-        # Idempotency (S13 §6): findings already linked to a repair task are NOT
-        # duplicated. If every selected finding already has a task, return the
-        # existing association instead of creating a new task.
-        new_findings = [f for f in actionable if not f.get("task_id")]
-        already_linked = [f for f in actionable if f.get("task_id")]
+
+        new_findings: list[dict[str, Any]] = []
+        kept_linked: list[dict[str, Any]] = []
+        releasable: set[str] = set()
+        for f in actionable:
+            linked_task_id = f.get("task_id")
+            if not linked_task_id:
+                new_findings.append(f)
+                continue
+            try:
+                linked_task = e3.get_task(linked_task_id)
+                status = (linked_task or {}).get("status", "")
+            except Exception:  # noqa: BLE001 - treat an unknown task as unlocked
+                status = "FAILED"
+            if status in self.RELEASABLE_TASK_STATUS:
+                new_findings.append(f)
+                releasable.add(linked_task_id)
+            else:
+                kept_linked.append(f)
+
         if not new_findings:
-            if not already_linked:
+            if not kept_linked:
                 raise ExperienceError("FIX_TASK_NO_FINDINGS", "没有可纳入修复任务的已批准发现项")
-            first = e3.get_task(already_linked[0]["task_id"])
+            first = e3.get_task(kept_linked[0]["task_id"])
             return {
                 "task": first,
                 "actionable": [],
                 "linked": {},
                 "conflicted": {},
-                "already_linked": [f["finding_id"] for f in already_linked],
+                "already_linked": [f["finding_id"] for f in kept_linked],
                 "idempotent": True,
                 "priority": str(priority or "MEDIUM"),
                 "execution_profile_id": execution_profile_id,
@@ -768,16 +794,19 @@ class E2Service:
             test_command=test_command,
             max_rounds=int(max_rounds or 3),
         )
-        # Idempotent linkage: this finding list is tied to the new task.
+        # Idempotent linkage: releasable (failed/voided) previous attempts are
+        # re-linked to the new task; old attempts stay in the history table.
         linkage = self.product.validator.link_findings_to_task(
-            audit_id, [f["finding_id"] for f in new_findings], task["task_id"]
+            audit_id, [f["finding_id"] for f in new_findings], task["task_id"],
+            releasable_task_ids=releasable,
         )
         return {
             "task": task,
             "actionable": [f["finding_id"] for f in new_findings],
             "linked": linkage["linked"],
             "conflicted": linkage["conflicted"],
-            "already_linked": [f["finding_id"] for f in already_linked],
+            "already_linked": [f["finding_id"] for f in kept_linked],
+            "released_from": sorted(releasable),
             "priority": str(priority or "MEDIUM"),
             "execution_profile_id": execution_profile_id,
         }
@@ -859,7 +888,6 @@ class E2Service:
         projects = self.list_projects()
         hosts = e3.list_agent_hosts()
         profiles = e3.list_execution_profiles()
-        provider_configs = e3.repo.list_provider_configs()
         tasks = e3.repo.list_tasks()
         completed_run = False
         for task in tasks:
@@ -869,6 +897,35 @@ class E2Service:
                     break
             if completed_run:
                 break
+
+        # Provider step completion is computed from the REAL conditions (S13 §5):
+        # at least one ENABLED real (non-deterministic) model connection that is
+        # either tested-successfully OR explicitly allowed untested, and assigned
+        # to a required model role (planning/any). No browser temp state.
+        connections = e3.list_model_connections()
+        real_enabled = [
+            c for c in connections
+            if c.get("enabled") and c.get("provider_type") != "deterministic"
+        ]
+        tested = [
+            c for c in real_enabled
+            if (c.get("last_test_result") or {}).get("success")
+        ]
+        allowed_untested = [c for c in real_enabled if c.get("allow_untested")]
+        usable = [
+            c for c in real_enabled
+            if (c.get("last_test_result") or {}).get("success") or c.get("allow_untested")
+        ]
+        provider_done = any(c.get("purpose") in ("planning", "any") for c in usable)
+        provider_step_detail: list[str] = []
+        if not real_enabled:
+            provider_step_detail.append("尚未创建可用的真实模型连接")
+        elif not tested and not allowed_untested:
+            provider_step_detail.append("模型连接已创建，但尚未测试（或明确允许未测试）")
+        elif not any(c.get("purpose") in ("planning", "any") for c in usable):
+            provider_step_detail.append("模型连接已创建，但尚未设置为 AES 规划模型")
+        else:
+            provider_step_detail.append("模型连接已就绪")
 
         steps = [
             {
@@ -889,12 +946,11 @@ class E2Service:
             },
             {
                 "key": "provider",
-                "label": "Provider 配置",
-                "description": "配置模型服务商（Base URL / 模型 / Key 引用）",
-                "done": bool(provider_configs) or not any(
-                    h.get("capabilities", {}).get("provider_selection") for h in hosts
-                ),
-                "action": "配置 Provider",
+                "label": "模型服务配置",
+                "description": "配置至少一个已启用的真实模型连接（测试通过或允许未测试）并分配到所需角色",
+                "done": provider_done,
+                "detail": "；".join(provider_step_detail),
+                "action": "配置模型服务",
                 "href": "/providers",
             },
             {

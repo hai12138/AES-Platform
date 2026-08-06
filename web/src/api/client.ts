@@ -33,6 +33,7 @@ export interface OnboardingStep {
   done: boolean;
   action: string;
   href: string;
+  detail?: string;
 }
 
 export interface OnboardingStatus {
@@ -163,6 +164,7 @@ export interface ReviewFinding {
   note: string;
   task_id?: string | null;
   fix_task_status?: string;
+  attempts?: Array<{ task_id: string; attempt_no: number; status: string; created_at: string }>;
 }
 
 export interface Review {
@@ -222,6 +224,16 @@ export interface ExecutionProfile {
   provider_control_mode: string;
   max_model_requests: number;
   allow_paid_overage: boolean;
+  enabled?: boolean;
+  version?: number;
+  updated_at?: string | null;
+  referenced_by_tasks?: string[];
+}
+
+export interface BudgetRules {
+  min_model_requests: number;
+  max_model_requests: number;
+  default_model_requests: number;
 }
 
 // ---- Model-service connections (multi-instance, S13 §2) -------------------
@@ -239,6 +251,7 @@ export interface ModelConnection {
   enabled: boolean;
   is_default: boolean;
   purpose: "planning" | "review" | "coding" | "any";
+  allow_untested?: boolean;
   last_test_result: ProviderTestResult | Record<string, never>;
   updated_at?: string;
 }
@@ -348,6 +361,7 @@ export interface TaskEvent {
   message: string;
   source: string;
   timestamp: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface TaskTestResult {
@@ -404,6 +418,18 @@ export interface TaskRun {
   requested_model: string;
   reported_model: string;
   model_request_count: number;
+  profile_snapshot?: {
+    profile_id?: string;
+    version?: number;
+    max_model_requests?: number;
+    host_type?: string;
+    _frozen_at?: string;
+  };
+  cancelled_reason?: string;
+  cancelled_by?: string;
+  voided?: boolean;
+  void_reason?: string;
+  preflight?: Array<{ name: string; passed: boolean; detail: string }>;
   policy_violation: Record<string, unknown>;
   diff_summary: { changed_files?: string[]; baseline_commit?: string };
   payload?: RunPayload;
@@ -655,6 +681,27 @@ export const api = {
   }) => request<{ profile: ExecutionProfile }>("/e3/execution-profiles", { method: "POST", body: JSON.stringify(payload) }),
   e3EffectiveSource: (profileId: string) =>
     request<EffectiveSource>(`/e3/execution-profiles/${encodeURIComponent(profileId)}/effective-source`),
+  e3BudgetRules: () => request<BudgetRules>("/e3/budget-rules"),
+  e3UpdateExecutionProfile: (profileId: string, payload: Record<string, unknown>) =>
+    request<{ profile: ExecutionProfile }>(`/e3/execution-profiles/${encodeURIComponent(profileId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  e3CopyExecutionProfile: (profileId: string) =>
+    request<{ profile: ExecutionProfile }>(`/e3/execution-profiles/${encodeURIComponent(profileId)}/copy`, { method: "POST", body: "{}" }),
+  e3SetProfileEnabled: (profileId: string, enabled: boolean) =>
+    request<{ profile: ExecutionProfile }>(`/e3/execution-profiles/${encodeURIComponent(profileId)}/enabled`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  e3DeleteExecutionProfile: (profileId: string) =>
+    request<{ profile_id: string; removed: boolean }>(`/e3/execution-profiles/${encodeURIComponent(profileId)}`, { method: "DELETE" }),
+  e3ProfileReferences: (profileId: string) =>
+    request<{ profile: ExecutionProfile; referenced_by_tasks: Array<{ task_id: string }>; effective: EffectiveSource }>(
+      `/e3/execution-profiles/${encodeURIComponent(profileId)}/references`,
+    ),
+  saveSetting: (key: string, value: string) =>
+    request<{ key: string; value: string }>("/settings/values", { method: "POST", body: JSON.stringify({ key, value }) }),
 
   // ---- model-service connections (S13 §2) ---------------------------------
   e3ModelServices: () => request<{ connections: ModelConnection[] }>("/e3/model-services"),
@@ -717,8 +764,20 @@ export const api = {
     }),
   e3GetRun: (runId: string) =>
     request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}`),
-  e3CancelRun: (runId: string) =>
-    request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: "{}" }),
+  e3CancelRun: (runId: string, reason = "") =>
+    request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason, actor: "web" }),
+    }),
+  e3VoidTask: (taskId: string, reason = "") =>
+    request<{ task: CodeTask }>(`/e3/tasks/${encodeURIComponent(taskId)}/void`, {
+      method: "POST",
+      body: JSON.stringify({ reason, actor: "web" }),
+    }),
+  e3ArchiveTask: (taskId: string) =>
+    request<{ task: CodeTask }>(`/e3/tasks/${encodeURIComponent(taskId)}/archive`, { method: "POST", body: "{}" }),
+  e3CloneTask: (taskId: string) =>
+    request<{ task: CodeTask }>(`/e3/tasks/${encodeURIComponent(taskId)}/clone`, { method: "POST", body: "{}" }),
   e3Decide: (runId: string, decision: string, note: string) =>
     request<{ run: TaskRun }>(`/e3/runs/${encodeURIComponent(runId)}/decide`, {
       method: "POST",
@@ -778,6 +837,7 @@ export const api = {
     ),
 
   // ---- S13 Usability Repair: config center + demo experience + creation -----
+  settings: () => request<{ settings: Array<{ key: string; value: string }> }>("/settings"),
   settingsCatalog: () => request<ConfigCatalog>("/settings/catalog"),
 
   demoExperience: () =>

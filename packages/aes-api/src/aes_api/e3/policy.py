@@ -78,8 +78,10 @@ class PolicyEngine:
 
     def validate_plan(self, policy: ExecutionPolicy) -> list[str]:
         issues: list[str] = []
-        if policy.model_request_budget > 20:
-            issues.append("模型请求预算不能超过 20")
+        from aes_api.e3.config import MAX_MODEL_REQUESTS
+
+        if policy.model_request_budget > MAX_MODEL_REQUESTS:
+            issues.append(f"模型请求预算不能超过 {MAX_MODEL_REQUESTS}")
         if not policy.allowed_files:
             issues.append("必须声明允许修改的文件")
         for cmd in policy.forbidden_commands:

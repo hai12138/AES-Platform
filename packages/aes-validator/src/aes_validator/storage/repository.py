@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from aes_validator.model.types import Evidence, Finding, RuleApplicability
 from aes_validator.storage.models import (
@@ -18,6 +18,7 @@ from aes_validator.storage.models import (
     FindingEvidenceModel,
     FindingModel,
     FindingReviewModel,
+    FindingTaskAttemptModel,
     ProjectDiagnosticModel,
     ProjectLockSnapshotModel,
     ValidatorRegistryModel,
@@ -339,13 +340,20 @@ class ValidatorRepository:
             }
 
     def link_findings_to_task(
-        self, audit_id: str, finding_ids: list[str], task_id: str
+        self,
+        audit_id: str,
+        finding_ids: list[str],
+        task_id: str,
+        releasable_task_ids: set[str] | frozenset[str] = frozenset(),
     ) -> dict[str, dict[str, Any]]:
-        """Associate the given findings with a repair task. Findings already
-        linked to ANOTHER task are skipped and returned separately, so the
-        caller can report the conflict instead of silently overwriting it."""
+        """Associate the given findings with a repair task and record a new
+        attempt (0020). Findings currently linked to a DIFFERENT task are only
+        re-linked when that task is releasable (FAILED/CANCELLED/VOIDED/etc),
+        so a failed task never permanently locks a Finding — the old attempt
+        stays in the history table, never deleted."""
         linked: dict[str, dict[str, Any]] = {}
         conflicted: dict[str, dict[str, Any]] = {}
+        now = _now()
         with self.handle.session() as session:
             rows = session.scalars(
                 select(FindingModel).where(FindingModel.audit_id == audit_id)
@@ -356,15 +364,63 @@ class ValidatorRepository:
                 if row is None:
                     continue
                 if row.task_id and row.task_id != task_id:
-                    conflicted[finding_id] = {"task_id": row.task_id, "fix_task_status": row.fix_task_status or ""}
-                    continue
+                    if row.task_id not in releasable_task_ids:
+                        conflicted[finding_id] = {
+                            "task_id": row.task_id, "fix_task_status": row.fix_task_status or "",
+                        }
+                        continue
+                    # Releasable: the previous attempt failed/voided — relink and
+                    # keep the old attempt in the history.
                 if row.task_id == task_id:
                     linked[finding_id] = {"task_id": task_id, "fix_task_status": row.fix_task_status or ""}
                     continue
                 row.task_id = task_id
                 row.fix_task_status = "CREATED"
-                linked[finding_id] = {"task_id": task_id, "fix_task_status": "CREATED"}
+                # Record the attempt with the next sequence number.
+                attempt_no = (
+                    session.scalar(
+                        select(func.count()).select_from(FindingTaskAttemptModel).where(
+                            FindingTaskAttemptModel.finding_id == finding_id
+                        )
+                    )
+                    or 0
+                ) + 1
+                session.add(
+                    FindingTaskAttemptModel(
+                        id=f"fta-{finding_id[:20]}-{attempt_no}-{now.timestamp():.0f}",
+                        finding_id=finding_id,
+                        audit_id=audit_id,
+                        task_id=task_id,
+                        attempt_no=int(attempt_no),
+                        status="CREATED",
+                        created_at=now,
+                    )
+                )
+                linked[finding_id] = {
+                    "task_id": task_id, "fix_task_status": "CREATED", "attempt_no": int(attempt_no),
+                }
         return {"linked": linked, "conflicted": conflicted}
+
+    def get_finding_attempts(self, audit_id: str) -> dict[str, list[dict[str, Any]]]:
+        """Return {finding_id: [{task_id, attempt_no, status, created_at}]} —
+        the full Finding -> Task attempt history (never deleted)."""
+        with self.handle.session() as session:
+            rows = session.scalars(
+                select(FindingTaskAttemptModel)
+                .where(FindingTaskAttemptModel.audit_id == audit_id)
+                .order_by(FindingTaskAttemptModel.attempt_no.asc())
+            ).all()
+            out: dict[str, list[dict[str, Any]]] = {}
+            for row in rows:
+                out.setdefault(row.finding_id, []).append(
+                    {
+                        "task_id": row.task_id,
+                        "attempt_no": row.attempt_no,
+                        "status": row.status,
+                        "created_at": row.created_at.isoformat() if row.created_at else "",
+                    }
+                )
+            return out
 
     def list_audits(self, project_id: str = "") -> list[dict[str, Any]]:
         with self.handle.session() as session:

@@ -91,7 +91,7 @@ def test_first_run_welcome_and_demo_project(tmp_path: Path) -> None:
             page.wait_for_timeout(1200)
             body = page.inner_text("body")
             assert "欢迎使用 AES Lab" in body
-            for label in ("环境检测", "Agent 配置", "Provider 配置", "导入体验项目", "执行第一次任务"):
+            for label in ("环境检测", "Agent 配置", "模型服务配置", "导入体验项目", "执行第一次任务"):
                 assert label in body
 
             # One-click demo experience: create copy -> import -> validate -> audit.

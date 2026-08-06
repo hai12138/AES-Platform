@@ -76,7 +76,19 @@ function ConfigItemRow({ item }: { item: ConfigItem }) {
 
 export function Settings() {
   const { data, loading, error, reload } = useApi<ConfigCatalog>(() => api.settingsCatalog(), []);
+  const settings = useApi<{ settings: Array<{ key: string; value: string }> }>(() => api.settings(), []);
   const { items, push, remove } = useToast();
+  const debugTerminal = settings.data?.settings?.find((s) => s.key === "debug.show_terminal")?.value === "1";
+
+  async function toggleDebugTerminal(checked: boolean) {
+    try {
+      await api.saveSetting("debug.show_terminal", checked ? "1" : "0");
+      push("ok", checked ? "已开启「显示调试终端」（开发者模式，重启后保留）" : "已关闭调试终端");
+      settings.reload();
+    } catch (err) {
+      push("err", err instanceof Error ? err.message : "保存失败");
+    }
+  }
   const [busy, setBusy] = useState("");
   const [testResult, setTestResult] = useState("");
 
@@ -166,6 +178,21 @@ export function Settings() {
             </div>
           ))}
         </div>
+      </Card>
+
+      <Card title="开发者选项" className="mt-4">
+        <label className="field" style={{ display: "block" }}>
+          <input
+            type="checkbox"
+            checked={debugTerminal}
+            onChange={(e) => void toggleDebugTerminal(e.target.checked)}
+            style={{ marginRight: "0.4rem" }}
+          />
+          显示调试终端（默认关闭；开启后测试执行器使用可见控制台，便于排查）
+        </label>
+        <p className="hint">
+          默认所有后台 Host / 测试 / 工具子进程以隐藏窗口启动（Windows），stdout/stderr 仍由 AES 捕获，不闪烁终端。
+        </p>
       </Card>
 
       <InfoBanner className="mt-4">{data.secret_policy}</InfoBanner>

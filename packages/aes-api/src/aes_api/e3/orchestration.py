@@ -18,6 +18,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from aes_api.e3.config import (
+    DEFAULT_MODEL_REQUESTS,
+    MAX_MODEL_REQUESTS,
+    MIN_MODEL_REQUESTS,
+    validate_budget,
+)
 from aes_api.e3.contracts import (
     ConnectionTestRequest,
     HostConfiguration,
@@ -41,6 +47,22 @@ from aes_api.e3.reviewer import ReviewerService
 from aes_api.e3.registries import AgentHostRegistry, ModelProviderRegistry, ProviderProfileRegistry
 from aes_api.e3.repository import E3Repository
 from aes_api.e3.runtime import resolve_project_python
+
+def _windows_hidden_flags() -> int:
+    """Subprocess creation flags for a hidden window on Windows (S13 §7).
+
+    Background Host / test / tool subprocesses must not flash a terminal
+    window in the Installer/Portable build. stdout/stderr are still captured via
+    pipes, cancellation still terminates the process tree, and no global
+    terminal configuration is touched.
+    """
+    if sys.platform == "win32":
+        try:
+            return subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+        except AttributeError:
+            pass
+    return 0
+
 
 DEFAULT_ALLOWED_FILES = ["src/aes_demo/client.py", "tests/test_client.py"]
 DEFAULT_FORBIDDEN_FILES = [
@@ -80,6 +102,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", *args], cwd=str(root), capture_output=True, text=True, timeout=30,
         check=False, encoding="utf-8", errors="replace",
+        creationflags=_windows_hidden_flags(),
     )
 
 
@@ -138,11 +161,34 @@ class _EventSink:
             return "aes-reviewer"
         return "aes"
 
+    # Timeline phase per event type (S13 §6). Each AES event lands in a phase
+    # the UI renders as a progress step: 计划/准备/实现/测试/审查/等待用户.
+    _PHASE_BY_EVENT = {
+        "round_started": "prepare", "preflight_started": "preflight",
+        "preflight_passed": "preflight", "workspace_prepared": "prepare",
+        "instruction_generated": "instruct", "instruction_dispatched": "instruct",
+        "host_started": "implement", "tool": "implement", "assistant": "implement",
+        "model_request": "implement", "budget_reached": "implement",
+        "output": "implement", "host_finished": "implement",
+        "tests_started": "test", "tests_completed": "test",
+        "test_runtime_resolved": "test", "evidence_command": "test",
+        "evidence_command_skipped": "test", "diff_generated": "test",
+        "review_started": "review", "review_completed": "review",
+        "waiting_approval": "wait", "budget_reached": "implement",
+    }
+
     def emit(self, event: HostExecutionEvent, source: str = "") -> None:
         with self.lock:
             self.seq += 1
-            if event.category == CATEGORY_MODEL and event.event_type == "model_request":
+            is_model_request = event.category == CATEGORY_MODEL and event.event_type == "model_request"
+            if is_model_request:
                 self.model_request_count += 1
+            metadata = dict(event.metadata)
+            # Model-request events carry the sequence + budget usage so the UI
+            # can render "模型请求 #N · 预算占用 M/B".
+            if is_model_request:
+                metadata["model_request_index"] = self.model_request_count
+            metadata["budget_used"] = self.model_request_count
             self.repo.append_event(
                 {
                     "event_id": f"ev-{self.run_id}-{self.seq}",
@@ -150,13 +196,13 @@ class _EventSink:
                     "sequence": self.seq,
                     "event_type": event.event_type,
                     "category": event.category,
-                    "phase": event.phase,
+                    "phase": event.phase or self._PHASE_BY_EVENT.get(event.event_type, ""),
                     "status": event.status,
                     "message": event.message,
                     # Direct sink emits are host (Coding Agent) output; AES
                     # events pass an explicit source via emit_aes.
                     "source": source or event.source or "coding-agent",
-                    "metadata": event.metadata,
+                    "metadata": metadata,
                 }
             )
 
@@ -354,6 +400,7 @@ class OrchestrationService:
             "enabled": bool(payload.get("enabled", True)),
             "is_default": bool(payload.get("is_default", False)),
             "purpose": str(payload.get("purpose", "any")).strip() or "any",
+            "allow_untested": bool(payload.get("allow_untested", False)),
             "last_test_result": {},
         }
         if connection["is_default"]:
@@ -367,7 +414,7 @@ class OrchestrationService:
     def update_model_connection(self, connection_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         connection = self._connection_or_404(connection_id)
         for key in ("name", "provider_type", "profile_id", "base_url", "model",
-                    "request_timeout", "purpose", "enabled", "is_default"):
+                    "request_timeout", "purpose", "enabled", "is_default", "allow_untested"):
             if key in payload:
                 connection[key] = payload[key]
         # Secret re-fill: only when the caller supplies a new key (masked in
@@ -606,6 +653,11 @@ class OrchestrationService:
         else:
             mode = ProviderControlMode.HOST_MANAGED
 
+        budget = int(payload.get("max_model_requests", DEFAULT_MODEL_REQUESTS))
+        budget_error = validate_budget(budget)
+        if budget_error:
+            raise TaskError("PROFILE_BUDGET_INVALID", budget_error, status=400)
+
         profile = {
             "profile_id": _new_id("XPR"),
             "name": name,
@@ -615,15 +667,101 @@ class OrchestrationService:
             "provider_connection_id": provider_connection_id,
             "model": model,
             "provider_control_mode": mode.value,
-            "max_model_requests": int(payload.get("max_model_requests", 20)),
+            "max_model_requests": budget,
             "allow_paid_overage": bool(payload.get("allow_paid_overage", False)),
+            "enabled": bool(payload.get("enabled", True)),
+            "version": 1,
             "policy": payload.get("policy", {}),
         }
         self.repo.save_execution_profile(profile)
-        return profile
+        return self.repo.get_execution_profile(profile["profile_id"])
 
     def list_execution_profiles(self) -> list[dict[str, Any]]:
         return self.repo.list_execution_profiles()
+
+    # ------------------------------------------------- profile lifecycle (0020)
+
+    def update_execution_profile(self, profile_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        updates: dict[str, Any] = {}
+        if "name" in payload:
+            name = str(payload["name"]).strip()
+            if not name:
+                raise TaskError("PROFILE_INCOMPLETE", "名称不能为空")
+            updates["name"] = name
+        if "model" in payload:
+            updates["model"] = str(payload["model"]).strip()
+        if "provider_connection_id" in payload:
+            updates["provider_connection_id"] = str(payload["provider_connection_id"]).strip()
+        if "provider_type" in payload:
+            updates["provider_type"] = str(payload["provider_type"]).strip()
+        if "allow_paid_overage" in payload:
+            updates["allow_paid_overage"] = bool(payload["allow_paid_overage"])
+        if "max_model_requests" in payload:
+            budget = int(payload["max_model_requests"])
+            budget_error = validate_budget(budget)
+            if budget_error:
+                raise TaskError("PROFILE_BUDGET_INVALID", budget_error, status=400)
+            updates["max_model_requests"] = budget
+        if "enabled" in payload:
+            updates["enabled"] = bool(payload["enabled"])
+        if not updates:
+            return self.repo.get_execution_profile(profile_id)
+        # Editing a profile referenced by tasks must warn (the UI shows the
+        # impact); the snapshot on those tasks stays frozen regardless.
+        referencing = self.repo.list_tasks_using_profile(profile_id)
+        updated = self.repo.update_execution_profile(profile_id, updates)
+        if updated is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        updated["referenced_by_tasks"] = [t["task_id"] for t in referencing]
+        return updated
+
+    def copy_execution_profile(self, profile_id: str) -> dict[str, Any]:
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        clone = {k: v for k, v in profile.items() if k not in ("profile_id", "version",
+                                                                "updated_at", "policy")}
+        clone["profile_id"] = _new_id("XPR")
+        clone["name"] = f"{profile['name']}（副本）"
+        clone["version"] = 1
+        clone["enabled"] = profile.get("enabled", True)
+        self.repo.save_execution_profile(clone)
+        return self.repo.get_execution_profile(clone["profile_id"])
+
+    def set_profile_enabled(self, profile_id: str, enabled: bool) -> dict[str, Any]:
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        updated = self.repo.update_execution_profile(profile_id, {"enabled": bool(enabled)})
+        return updated
+
+    def delete_execution_profile(self, profile_id: str) -> dict[str, Any]:
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        referencing = self.repo.list_tasks_using_profile(profile_id)
+        if referencing:
+            raise TaskError(
+                "PROFILE_REFERENCED_BY_TASKS",
+                f"该执行方案被 {len(referencing)} 个任务引用，无法删除",
+                hint="可先作废或归档引用它的任务，或编辑方案（不影响已固化的快照）。",
+                status=409,
+            )
+        self.repo.delete_execution_profile(profile_id)
+        return {"profile_id": profile_id, "removed": True}
+
+    def profile_references(self, profile_id: str) -> dict[str, Any]:
+        profile = self.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise TaskError("PROFILE_NOT_FOUND", "执行方案不存在", status=404)
+        return {
+            "profile": profile,
+            "referenced_by_tasks": self.repo.list_tasks_using_profile(profile_id),
+            "effective": self.effective_model_source(profile_id),
+        }
 
     # ---------------------------------------------------------------- tasks
 
@@ -699,7 +837,7 @@ class OrchestrationService:
         if task is None:
             raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
         profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
-        max_requests = profile["max_model_requests"] if profile else 20
+        max_requests = profile["max_model_requests"] if profile else DEFAULT_MODEL_REQUESTS
         # Scope chosen at task creation is authoritative for the plan.
         files_allowed = task.get("files_allowed") or DEFAULT_ALLOWED_FILES
         files_forbidden = task.get("files_forbidden") or DEFAULT_FORBIDDEN_FILES
@@ -750,8 +888,11 @@ class OrchestrationService:
         plan = self.repo.get_plan(plan_id)
         if plan is None or plan["task_id"] != task_id:
             raise TaskError("PLAN_NOT_FOUND", "计划不存在", status=404)
-        if plan["estimated_model_requests"] > 20:
-            raise TaskError("PLAN_BUDGET_EXCEEDED", "模型请求预算不能超过 20")
+        if plan["estimated_model_requests"] > MAX_MODEL_REQUESTS:
+            raise TaskError(
+                "PLAN_BUDGET_EXCEEDED",
+                f"模型请求预算不能超过 {MAX_MODEL_REQUESTS}（统一预算规则）",
+            )
         self.repo.approve_plan(plan_id)
         self.repo.update_task_status(task_id, "READY")
         return self.repo.get_plan(plan_id)
@@ -777,9 +918,6 @@ class OrchestrationService:
 
         profile = self.repo.get_execution_profile(execution_profile_id) if execution_profile_id else None
         host_type = (profile or {}).get("host_type", host_kind)
-        if not self.hosts.has(host_type):
-            raise TaskError("RUN_UNKNOWN_HOST", f"未知 Host: {host_type}")
-        adapter = self.hosts.get(host_type)
 
         source = Path(self.project_resolver(task["project_id"]))
         max_rounds = int((plan.get("policy") or {}).get("max_rounds") or task.get("max_rounds") or 3)
@@ -792,7 +930,26 @@ class OrchestrationService:
                 status=409,
             )
 
-        run = self._new_run(task, plan, round_no, profile, source)
+        # Preflight (S13 §2): validate everything BEFORE a RUNNING run exists.
+        # A preflight failure never creates a run — the task lands in a terminal
+        # FAILED_PRECHECK / FAILED_CONFIGURATION state with an actionable error.
+        checks, errors = self._preflight(task, plan, profile, host_type)
+        if errors:
+            reason = "；".join(errors)
+            if any("执行方案" in e or "Host" in e or "模型" in e or "预算" in e for e in errors):
+                state = "FAILED_CONFIGURATION"
+            else:
+                state = "FAILED_PRECHECK"
+            self.repo.update_task_status(task_id, state)
+            raise TaskError(
+                "PREFLIGHT_FAILED",
+                f"启动前检查未通过：{reason}",
+                hint="请修正执行方案 / 模型连接 / 预算 / 文件范围 / 测试命令后重试。",
+                status=409,
+            )
+
+        adapter = self.hosts.get(host_type)
+        run = self._new_run(task, plan, round_no, profile, source, preflight=checks)
         self.repo.update_task_status(task_id, "RUNNING")
         cancel_event = threading.Event()
         handle = {"cancel_event": cancel_event, "thread": None}
@@ -825,6 +982,7 @@ class OrchestrationService:
         *,
         goal: str = "",
         repair_evidence: list[dict[str, Any]] | None = None,
+        preflight: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         policy = plan.get("policy") or {}
         execution_mode = policy.get("execution_mode", "fixture")
@@ -836,6 +994,12 @@ class OrchestrationService:
                 fixture = self._prepare_fixture(task["task_id"], source)
             working_dir = fixture
         run_id = _new_id("RUN")
+        # Freeze the FULL execution-profile configuration (0020): later edits to
+        # the profile never change this running/historical task — new tasks use
+        # the new version.
+        snapshot = dict(profile or {})
+        snapshot["profile_id"] = (profile or {}).get("profile_id", "")
+        snapshot["_frozen_at"] = datetime.now().astimezone().replace(tzinfo=None).isoformat()
         run = {
             "run_id": run_id,
             "task_id": task["task_id"],
@@ -847,6 +1011,8 @@ class OrchestrationService:
             "provider_profile": (profile or {}).get("provider_profile", ""),
             "provider_control_mode": (profile or {}).get("provider_control_mode", "HOST_MANAGED"),
             "requested_model": (profile or {}).get("model", ""),
+            "profile_snapshot": snapshot,
+            "preflight": preflight or [],
             "started_at": datetime.now().astimezone().replace(tzinfo=None),
             "payload": {
                 "round": round_no,
@@ -857,6 +1023,84 @@ class OrchestrationService:
         }
         self.repo.save_run(run)
         return run
+
+    def _preflight(
+        self,
+        task: dict[str, Any],
+        plan: dict[str, Any],
+        profile: dict[str, Any] | None,
+        host_type: str,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Preflight validation (S13 §2). Returns (checks, errors). On any error
+        the task is NOT started — no RUNNING run is created."""
+        checks: list[dict[str, Any]] = []
+        errors: list[str] = []
+
+        def check(name: str, ok: bool, detail: str) -> None:
+            checks.append({"name": name, "passed": ok, "detail": detail})
+            if not ok:
+                errors.append(f"{name}：{detail}")
+
+        profile_provided = profile is not None
+        if profile_provided:
+            # An explicit execution profile must exist and be enabled.
+            check("执行方案存在且启用",
+                  profile.get("enabled", True),
+                  "执行方案已禁用" if not profile.get("enabled", True) else "OK")
+        else:
+            check("执行方案存在且启用", True, "未指定执行方案（使用默认执行器路径）")
+        if profile is None:
+            # Default host path still needs a real host kind.
+            check("Host 可用", self.hosts.has(host_type), f"未知 Host: {host_type}")
+            budget = DEFAULT_MODEL_REQUESTS
+        else:
+            check("Host 可用", self.hosts.has(profile.get("host_type", host_type)),
+                  f"未知 Host: {profile.get('host_type', host_type)}")
+            budget = int(profile.get("max_model_requests", DEFAULT_MODEL_REQUESTS))
+
+        check("预算合法", validate_budget(budget) is None, f"预算 {budget}（上限 {MAX_MODEL_REQUESTS}）")
+
+        # Model configuration validity (AES_MANAGED only; HOST_MANAGED skips).
+        mode = (profile or {}).get("provider_control_mode", "HOST_MANAGED")
+        provider_type = (profile or {}).get("provider_type", "")
+        model_ok = True
+        model_detail = "Host 自行管理模型（无需校验）"
+        if mode == "AES_MANAGED":
+            conn = None
+            conn_id = (profile or {}).get("provider_connection_id", "")
+            if conn_id:
+                conn = self.repo.get_provider_connection(conn_id)
+            if conn is not None:
+                model_ok = conn.get("enabled", True) and conn.get("status") == "CONFIGURED"
+                model_detail = f"连接 {conn.get('name')} 状态={conn.get('status')} 启用={conn.get('enabled', True)}"
+            elif provider_type == "deterministic":
+                # Deterministic is an offline, local provider — no external
+                # model service is required.
+                model_ok = True
+                model_detail = "确定性（离线）Provider：无需外部模型服务"
+            elif provider_type:
+                config = self.repo.get_provider_config(provider_type)
+                model_ok = config is not None and config.get("status") == "CONFIGURED"
+                model_detail = f"Provider 配置状态={config.get('status') if config else '未配置'}"
+            else:
+                model_ok = False
+                model_detail = "AES_MANAGED 但未指定模型服务连接或 Provider"
+        check("模型配置有效", model_ok, model_detail)
+
+        files_allowed = plan.get("files_allowed") or task.get("files_allowed") or []
+        files_forbidden = plan.get("files_forbidden") or task.get("files_forbidden") or []
+        check("文件范围合法", bool(files_allowed) and isinstance(files_allowed, list),
+              f"允许文件：{len(files_allowed)} 项")
+        check("禁止文件声明", bool(files_forbidden), f"禁止文件：{len(files_forbidden)} 项")
+
+        test_command = plan.get("test_command") or task.get("test_command") or ""
+        check("测试命令合法", bool(test_command.strip()), f"测试命令：{test_command or '未指定'}")
+
+        policy = plan.get("policy") or {}
+        check("权限合法（禁止 commit/push）",
+              not policy.get("allow_git_commit", False) and not policy.get("allow_git_push", False),
+              f"commit={policy.get('allow_git_commit', False)} push={policy.get('allow_git_push', False)}")
+        return checks, errors
 
     def _supervisor_loop(
         self,
@@ -959,26 +1203,33 @@ class OrchestrationService:
         repo = self.repo
         sink = _EventSink(repo, run_id)
         sink.emit_aes("round_started", CATEGORY_SYSTEM, f"第 {round_no} 轮开始执行")
+        sink.emit_aes("preflight_passed", CATEGORY_SYSTEM, "启动前检查通过（执行方案/预算/Host/模型/文件范围）")
         working_dir = Path((repo.get_run(run_id) or {}).get("project_path") or str(source))
+        sink.emit_aes("workspace_prepared", CATEGORY_SYSTEM, f"工作区已就绪：{working_dir.name}")
         baseline_hashes = file_hashes(working_dir)
         baseline_commit = git_baseline(working_dir)
         # Boundary scan baseline: top-level entries of the parent directory, so
         # AES can detect writes that escape the project tree.
         parent_baseline = _top_entries(working_dir.parent)
 
+        # Use the FROZEN profile snapshot captured at run start (0020): editing
+        # the execution profile mid-run never changes this run's budget/host/
+        # model source — new tasks use the new profile version.
+        effective_profile = (repo.get_run(run_id) or {}).get("profile_snapshot") or profile
+
         policy = ExecutionPolicy(
             working_directory=str(working_dir),
             allowed_files=plan["files_allowed"],
             forbidden_files=plan["files_forbidden"],
-            model_request_budget=(profile or {}).get("max_model_requests", 20),
-            allow_paid_overage=(profile or {}).get("allow_paid_overage", False),
+            model_request_budget=(effective_profile or {}).get("max_model_requests", DEFAULT_MODEL_REQUESTS),
+            allow_paid_overage=(effective_profile or {}).get("allow_paid_overage", False),
             allow_git_commit=False,
             allow_git_push=False,
             allow_global_config_change=False,
         )
 
-        provider_base_url, provider_api_key, provider_model = self._resolve_provider_details(profile)
-        requested_model = (profile or {}).get("model", "") or provider_model
+        provider_base_url, provider_api_key, provider_model = self._resolve_provider_details(effective_profile)
+        requested_model = (effective_profile or {}).get("model", "") or provider_model
         request = HostExecutionRequest(
             task_goal=goal,
             working_directory=str(working_dir),
@@ -986,9 +1237,9 @@ class OrchestrationService:
             files_forbidden=plan["files_forbidden"],
             test_command=plan["test_command"],
             model=requested_model,
-            provider_type=(profile or {}).get("provider_type", ""),
-            provider_profile=(profile or {}).get("provider_profile", ""),
-            provider_control_mode=(profile or {}).get("provider_control_mode", "HOST_MANAGED"),
+            provider_type=(effective_profile or {}).get("provider_type", ""),
+            provider_profile=(effective_profile or {}).get("provider_profile", ""),
+            provider_control_mode=(effective_profile or {}).get("provider_control_mode", "HOST_MANAGED"),
             max_model_requests=policy.model_request_budget,
             allow_paid_overage=policy.allow_paid_overage,
             provider_base_url=provider_base_url,
@@ -996,6 +1247,11 @@ class OrchestrationService:
             provider_model=provider_model,
         )
         prepared = adapter.prepare_execution(request)
+        # The AES task instruction handed to the Coding Agent (S13 §6) — the
+        # timeline distinguishes this AES-originated instruction from Host
+        # internal events.
+        instruction = f"已向 Coding Agent 下发任务指令（{adapter.host_type}）"
+        sink.emit_aes("instruction_dispatched", CATEGORY_HOST, instruction, source="aes")
         sink.emit_aes("host_started", CATEGORY_HOST, f"Host 已启动（{adapter.host_type}）")
         handle = adapter.start(prepared, sink)
 
@@ -1258,6 +1514,7 @@ class OrchestrationService:
                 argv,
                 cwd=str(fixture_dir), env=env, capture_output=True, text=True, timeout=180,
                 check=False, encoding="utf-8", errors="replace",
+                creationflags=self._subprocess_flags(),
             )
             exit_code = proc.returncode
             stdout = proc.stdout or ""
@@ -1319,6 +1576,23 @@ class OrchestrationService:
             return str(self.settings_lookup("python.runtime") or "").strip()
         except Exception:  # noqa: BLE001
             return ""
+
+    def _subprocess_flags(self) -> int:
+        """Hidden-window flags for the test executor (S13 §7). Default is hidden
+        (no terminal flashing); the developer-mode '显示调试终端' setting opts
+        into a visible console instead."""
+        if self.settings_lookup is None:
+            return _windows_hidden_flags()
+        try:
+            debug_terminal = str(self.settings_lookup("debug.show_terminal") or "") == "1"
+        except Exception:  # noqa: BLE001
+            debug_terminal = False
+        if debug_terminal and sys.platform == "win32":
+            try:
+                return subprocess.CREATE_NEW_CONSOLE  # type: ignore[attr-defined]
+            except AttributeError:
+                pass
+        return _windows_hidden_flags()
 
     @staticmethod
     def _evidence_commands(acceptance: list[Any]) -> list[str]:
@@ -1384,16 +1658,82 @@ class OrchestrationService:
         run["diff"] = self.repo.get_artifact(run_id, "DIFF")
         return run
 
-    def cancel_run(self, run_id: str) -> dict[str, Any]:
+    def cancel_run(self, run_id: str, reason: str = "", actor: str = "web") -> dict[str, Any]:
+        """Cancel a RUNNING run: set the cancel event (the monitor thread then
+        terminates the Host process tree) and record who/why/when."""
+        run = self.repo.get_run(run_id)
+        if run is None:
+            raise TaskError("RUN_NOT_FOUND", "运行不存在", status=404)
         handle = self._active_runs.get(run_id)
         if handle is None:
-            run = self.repo.get_run(run_id)
-            if run and run["status"] in ("CANCELLED", "COMPLETED", "FAILED"):
+            if run["status"] in ("CANCELLED", "COMPLETED", "FAILED", "VOIDED",
+                                 "REVIEW_FAILED", "POLICY_VIOLATION", "BUDGET_EXHAUSTED"):
                 return run
             raise TaskError("RUN_NOT_RUNNING", "任务不在运行中", status=409)
         handle["cancel_event"].set()
-        self.repo.save_run({"run_id": run_id, "status": "CANCELLED"})
+        now = datetime.now().astimezone().replace(tzinfo=None)
+        self.repo.save_run({
+            "run_id": run_id, "status": "CANCELLED",
+            "cancelled_reason": reason or "用户取消", "cancelled_by": actor,
+            "completed_at": now,
+        })
+        # Mark the task CANCELLED so it never lingers in an active intermediate
+        # state (S13 §3).
+        self.repo.update_task_status(run["task_id"], "CANCELLED")
         return self.get_run(run_id)
+
+    def void_task(self, task_id: str, reason: str = "", actor: str = "web") -> dict[str, Any]:
+        """Void a task (and its runs): a terminal state that releases its
+        findings back into the governance loop (S13 §3/§4). Old evidence stays."""
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        now = datetime.now().astimezone().replace(tzinfo=None)
+        for run in self.repo.list_runs(task_id):
+            handle = self._active_runs.get(run["run_id"])
+            if handle is not None:
+                handle["cancel_event"].set()
+            self.repo.save_run({
+                "run_id": run["run_id"], "status": "VOIDED",
+                "voided": True, "void_reason": reason or "用户作废",
+                "voided_by": actor, "voided_at": now,
+                "completed_at": now,
+            })
+        self.repo.update_task_fields(task_id, {
+            "status": "VOIDED", "voided": True,
+            "void_reason": reason or "用户作废",
+        })
+        return self.get_task(task_id)
+
+    def archive_task(self, task_id: str, actor: str = "web") -> dict[str, Any]:
+        """Archive a task: hidden from the active list, terminal-but-kept."""
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        if task["status"] in ("RUNNING",):
+            raise TaskError("TASK_ACTIVE", "运行中的任务不能归档，请先取消或等待完成", status=409)
+        self.repo.update_task_fields(task_id, {"archived": True})
+        return self.get_task(task_id)
+
+    def clone_task(self, task_id: str, actor: str = "web") -> dict[str, Any]:
+        """Clone an existing task as a NEW task (same goal/scope/test/acceptance)
+        so a failed/voided attempt can be retried under a fresh identity
+        (S13 §4 keeps the Finding -> attempt history)."""
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise TaskError("TASK_NOT_FOUND", "任务不存在", status=404)
+        new = self.create_task(
+            project_id=task["project_id"],
+            title=f"{task['title']}（重试）",
+            goal=task["goal"],
+            files_allowed=task.get("files_allowed") or None,
+            files_forbidden=task.get("files_forbidden") or None,
+            test_command=task.get("test_command") or "",
+            acceptance_criteria=task.get("acceptance_criteria") or None,
+            max_rounds=int(task.get("max_rounds") or 3),
+        )
+        self.repo.update_task_fields(new["task_id"], {"parent_task_id": task_id})
+        return self.get_task(new["task_id"])
 
     def decide(self, run_id: str, decision: str, note: str = "") -> dict[str, Any]:
         if decision not in ("APPROVED", "REJECTED"):

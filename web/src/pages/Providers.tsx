@@ -32,6 +32,7 @@ interface ConnForm {
   env_var: string;
   purpose: string;
   request_timeout: number;
+  allow_untested: boolean;
 }
 
 const EMPTY_FORM: ConnForm = {
@@ -45,6 +46,7 @@ const EMPTY_FORM: ConnForm = {
   env_var: "ANTHROPIC_AUTH_TOKEN",
   purpose: "any",
   request_timeout: 30,
+  allow_untested: false,
 };
 
 const WIZARD_STEPS = [
@@ -112,6 +114,7 @@ export function Providers() {
           env_var: form.env_var,
           purpose: form.purpose,
           request_timeout: form.request_timeout,
+          allow_untested: form.allow_untested,
         },
         "模型服务连接已保存",
       );
@@ -175,6 +178,7 @@ export function Providers() {
       env_var: conn.secret_ref.startsWith("env:") ? conn.secret_ref.slice(4) : "ANTHROPIC_AUTH_TOKEN",
       purpose: conn.purpose,
       request_timeout: conn.request_timeout,
+      allow_untested: Boolean(conn.allow_untested),
     });
   };
 
@@ -192,6 +196,7 @@ export function Providers() {
           clear_secret: editing && editing.secret_ref ? false : undefined,
           purpose: form.purpose,
           request_timeout: form.request_timeout,
+          allow_untested: form.allow_untested,
         },
         "模型服务连接已更新",
       );
@@ -528,6 +533,15 @@ export function Providers() {
                   <option value="review">AES 审查模型</option>
                 </select>
               </div>
+              <label className="field" style={{ display: "block" }}>
+                <input
+                  type="checkbox"
+                  checked={form.allow_untested}
+                  onChange={(e) => setForm({ ...form, allow_untested: e.target.checked })}
+                  style={{ marginRight: "0.4rem" }}
+                />
+                允许未测试即使用（首次引导据此判定完成）
+              </label>
             </>
           )}
 

@@ -200,6 +200,47 @@ class ArtifactClient:
     def catalog(self):
         return self.get("/settings/catalog")
 
+    def settings(self):
+        return self.get("/settings")
+
+    def save_setting(self, key: str, value: str):
+        return self.post("/settings/values", {"key": key, "value": value})
+
+    def budget_rules(self):
+        return self.get("/e3/budget-rules")
+
+    # execution-profile lifecycle
+    def update_profile(self, profile_id: str, payload: dict):
+        return self.patch(f"/e3/execution-profiles/{profile_id}", payload)
+
+    def copy_profile(self, profile_id: str):
+        return self.post(f"/e3/execution-profiles/{profile_id}/copy", {})
+
+    def set_profile_enabled(self, profile_id: str, enabled: bool):
+        return self.post(f"/e3/execution-profiles/{profile_id}/enabled", {"enabled": enabled})
+
+    def delete_profile(self, profile_id: str):
+        return self.delete(f"/e3/execution-profiles/{profile_id}")
+
+    def profile_references(self, profile_id: str):
+        return self.get(f"/e3/execution-profiles/{profile_id}/references")
+
+    # task lifecycle
+    def void_task(self, task_id: str, reason: str = ""):
+        return self.post(f"/e3/tasks/{task_id}/void", {"reason": reason, "actor": "acceptance"})
+
+    def archive_task(self, task_id: str):
+        return self.post(f"/e3/tasks/{task_id}/archive", {})
+
+    def clone_task(self, task_id: str):
+        return self.post(f"/e3/tasks/{task_id}/clone", {})
+
+    def cancel_run(self, run_id: str, reason: str = ""):
+        return self.post(f"/e3/runs/{run_id}/cancel", {"reason": reason, "actor": "acceptance"})
+
+    def onboarding(self):
+        return self.get("/experience/onboarding")
+
 
 def wait_health(base: str, timeout: int = 60) -> None:
     import time

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type CodeTask, type TaskRun } from "../api/client";
 import { useApi, useToast } from "../lib/hooks";
 import {
@@ -10,10 +10,10 @@ import {
   Loading,
   ToastStack,
 } from "../components/ui";
+import { ExecutionTimeline } from "../components/ExecutionTimeline";
 import {
   controlModeMeta,
   envSourceLabel,
-  eventSourceMeta,
   reviewResultMeta,
   runStatusMeta,
   taskStatusMeta,
@@ -22,6 +22,7 @@ import {
 const TERMINAL = new Set(["COMPLETED", "FAILED", "CANCELLED", "APPROVED", "REJECTED"]);
 
 function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
+  const { push: pushToast } = useToast();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState("");
   const running = run.status === "RUNNING";
@@ -33,8 +34,11 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
   async function cancel() {
     setBusy("cancel");
     try {
-      await api.e3CancelRun(run.run_id);
+      const reason = window.prompt("取消原因（可选）：", "用户取消") ?? "用户取消";
+      await api.e3CancelRun(run.run_id, reason);
       onReload();
+    } catch (err) {
+      pushToast("err", err instanceof Error ? err.message : "取消失败");
     } finally {
       setBusy("");
     }
@@ -75,6 +79,19 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
           {run.provider_control_mode ? (
             <>
               {controlMode.label} <span className="hint">{controlMode.desc}</span>
+            </>
+          ) : (
+            "—"
+          )}
+        </dd>
+        <dt>方案快照</dt>
+        <dd>
+          {run.profile_snapshot ? (
+            <>
+              <span className="mono">{String(run.profile_snapshot.profile_id || "")}</span> · v
+              {String(run.profile_snapshot.version ?? "") || "—"} · 预算{" "}
+              {String(run.profile_snapshot.max_model_requests ?? "") || "—"} 请求
+              <span className="hint">（本运行启动时固化的配置，修改执行方案不影响此快照）</span>
             </>
           ) : (
             "—"
@@ -132,22 +149,8 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
         </div>
       )}
 
-      <h3 className="section-title">事件</h3>
-      {run.events.length === 0 ? (
-        <p className="muted">暂无事件</p>
-      ) : (
-        <ul className="checks">
-          {run.events.slice(-20).map((event) => {
-            const sourceMeta = eventSourceMeta(event.source);
-            return (
-              <li key={event.sequence}>
-                <span className="check-name">{event.message}</span>{" "}
-                <Badge label={sourceMeta.label} tone={sourceMeta.tone} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <h3 className="section-title">执行时间线</h3>
+      <ExecutionTimeline events={run.events} running={running} />
 
       {run.test_results.length > 0 && (
         <>
@@ -232,6 +235,7 @@ function RunView({ run, onReload }: { run: TaskRun; onReload: () => void }) {
 
 export function TaskDetail() {
   const { taskId = "" } = useParams();
+  const navigate = useNavigate();
   const { data, loading, error, reload } = useApi(() => api.e3GetTask(taskId), [taskId]);
   const xps = useApi(() => api.e3ExecutionProfiles(), []);
   const { items, push, remove } = useToast();
@@ -420,6 +424,52 @@ export function TaskDetail() {
           </div>
         </Card>
       )}
+
+      {/* -------- 任务生命周期（S13 §3）：作废 / 归档 / 克隆为新任务 -------- */}
+      <Card className="mt-4" title="任务生命周期">
+        <div className="actions" style={{ margin: 0 }}>
+          <button
+            className="btn btn-sm btn-danger"
+            disabled={busy === "void" || task.status === "VOIDED"}
+            onClick={() => {
+              const reason = window.prompt("作废原因（可选）：", "用户作废") ?? "用户作废";
+              void api.e3VoidTask(taskId, reason).then(() => {
+                push("ok", "任务已作废（释放关联 Finding）");
+                reload();
+              }).catch((err) => push("err", err instanceof Error ? err.message : "作废失败"));
+            }}
+          >
+            {task.status === "VOIDED" ? "已作废" : "作废任务"}
+          </button>
+          <button
+            className="btn btn-sm btn-ghost"
+            disabled={busy === "archive" || task.status === "RUNNING"}
+            onClick={() => {
+              void api.e3ArchiveTask(taskId).then(() => {
+                push("ok", "任务已归档");
+                reload();
+              }).catch((err) => push("err", err instanceof Error ? err.message : "归档失败"));
+            }}
+          >
+            归档
+          </button>
+          <button
+            className="btn btn-sm btn-secondary"
+            disabled={busy === "clone"}
+            onClick={() => {
+              void api.e3CloneTask(taskId).then(({ task: clone }) => {
+                push("ok", `已克隆为新任务：${clone.task_id}（保留原任务快照）`);
+                navigate(`/tasks/${clone.task_id}`);
+              }).catch((err) => push("err", err instanceof Error ? err.message : "克隆失败"));
+            }}
+          >
+            克隆为新任务（修正配置后重试）
+          </button>
+          <span className="hint">
+            作废后该任务进入终态，关联 Finding 可重新生成修复任务；克隆会创建新任务（Attempt+1）。
+          </span>
+        </div>
+      </Card>
 
       <h2 className="section-title">运行记录</h2>
       {task.runs.length === 0 ? (

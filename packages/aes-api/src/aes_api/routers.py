@@ -536,12 +536,22 @@ def register_routers(app: Any, context: AppContext) -> None:
 
     @settings.get("")
     def settings_list() -> dict[str, Any]:
-        return {"settings": services.repository.list_product_settings()}
+        return {"settings": services.product_repository.list_product_settings()}
 
     @settings.get("/catalog")
     def settings_catalog() -> dict[str, Any]:
         """Productized configuration center: grouped, Chinese-labelled items."""
         return config_center.catalog()
+
+    @settings.post("/values")
+    def settings_values_save(payload: dict[str, Any]) -> dict[str, Any]:
+        key = str(payload.get("key", "")).strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="key is required")
+        services.product_repository.save_product_setting(
+            key, str(payload.get("value", "")), source="USER"
+        )
+        return {"key": key, "value": str(payload.get("value", ""))}
 
     @settings.post("/open-logs")
     def settings_open_logs() -> dict[str, Any]:
@@ -687,6 +697,49 @@ def register_routers(app: Any, context: AppContext) -> None:
     def e3_profiles_execution_create(payload: dict[str, Any]) -> dict[str, Any]:
         return {"profile": services.e3.create_execution_profile(payload)}
 
+    # ---- execution-profile lifecycle (S13 §1: edit/copy/enable/delete/refs) --
+    @e3.get("/execution-profiles/{profile_id}")
+    def e3_profile_get(profile_id: str) -> dict[str, Any]:
+        profile = services.e3.repo.get_execution_profile(profile_id)
+        if profile is None:
+            raise HTTPException(status_code=404, detail="执行方案不存在")
+        return {"profile": profile}
+
+    @e3.patch("/execution-profiles/{profile_id}")
+    def e3_profile_update(profile_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"profile": services.e3.update_execution_profile(profile_id, payload)}
+
+    @e3.post("/execution-profiles/{profile_id}/copy")
+    def e3_profile_copy(profile_id: str) -> dict[str, Any]:
+        return {"profile": services.e3.copy_execution_profile(profile_id)}
+
+    @e3.post("/execution-profiles/{profile_id}/enabled")
+    def e3_profile_enabled(profile_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"profile": services.e3.set_profile_enabled(profile_id, bool(payload.get("enabled", True)))}
+
+    @e3.delete("/execution-profiles/{profile_id}")
+    def e3_profile_delete(profile_id: str) -> dict[str, Any]:
+        return services.e3.delete_execution_profile(profile_id)
+
+    @e3.get("/execution-profiles/{profile_id}/references")
+    def e3_profile_references(profile_id: str) -> dict[str, Any]:
+        return services.e3.profile_references(profile_id)
+
+    # ---- unified budget rules (S13 §2): the single source the UI reads -------
+    @e3.get("/budget-rules")
+    def e3_budget_rules() -> dict[str, Any]:
+        from aes_api.e3.config import (
+            DEFAULT_MODEL_REQUESTS,
+            MAX_MODEL_REQUESTS,
+            MIN_MODEL_REQUESTS,
+        )
+
+        return {
+            "min_model_requests": MIN_MODEL_REQUESTS,
+            "max_model_requests": MAX_MODEL_REQUESTS,
+            "default_model_requests": DEFAULT_MODEL_REQUESTS,
+        }
+
     @e3.get("/tasks")
     def e3_tasks_list(project_id: str = "") -> dict[str, Any]:
         return {"tasks": services.e3.list_tasks(project_id)}
@@ -731,8 +784,29 @@ def register_routers(app: Any, context: AppContext) -> None:
         return {"run": services.e3.get_run(run_id)}
 
     @e3.post("/runs/{run_id}/cancel")
-    def e3_run_cancel(run_id: str) -> dict[str, Any]:
-        return {"run": services.e3.cancel_run(run_id)}
+    def e3_run_cancel(run_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"run": services.e3.cancel_run(
+            run_id,
+            reason=str(payload.get("reason", "")),
+            actor=str(payload.get("actor", "web")),
+        )}
+
+    # ---- task lifecycle (S13 §3: void / archive / clone) --------------------
+    @e3.post("/tasks/{task_id}/void")
+    def e3_task_void(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"task": services.e3.void_task(
+            task_id,
+            reason=str(payload.get("reason", "")),
+            actor=str(payload.get("actor", "web")),
+        )}
+
+    @e3.post("/tasks/{task_id}/archive")
+    def e3_task_archive(task_id: str) -> dict[str, Any]:
+        return {"task": services.e3.archive_task(task_id, actor="web")}
+
+    @e3.post("/tasks/{task_id}/clone")
+    def e3_task_clone(task_id: str) -> dict[str, Any]:
+        return {"task": services.e3.clone_task(task_id, actor="web")}
 
     @e3.post("/runs/{run_id}/decide")
     def e3_run_decide(run_id: str, payload: dict[str, Any]) -> dict[str, Any]:

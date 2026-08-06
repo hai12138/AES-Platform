@@ -30,10 +30,16 @@ DEMO = REPO_ROOT / "examples" / "aes-demo-project"
 
 def test_policy_validate_plan_rejects_oversized_budget_and_empty_scope() -> None:
     engine = PolicyEngine()
+    # Unified budget rule (S13 §2): max is 100 (was 20). 101 must be rejected;
+    # 100 is the legitimate ceiling.
     issues = engine.validate_plan(
-        ExecutionPolicy(allowed_files=["src/aes_demo/client.py"], model_request_budget=25)
+        ExecutionPolicy(allowed_files=["src/aes_demo/client.py"], model_request_budget=101)
     )
     assert any("预算" in i for i in issues)
+    ok = engine.validate_plan(
+        ExecutionPolicy(allowed_files=["src/aes_demo/client.py"], model_request_budget=100)
+    )
+    assert not any("预算" in i for i in ok)
     issues = engine.validate_plan(ExecutionPolicy(allowed_files=[], model_request_budget=10))
     assert any("允许修改的文件" in i for i in issues)
 

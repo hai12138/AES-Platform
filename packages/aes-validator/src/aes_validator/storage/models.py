@@ -217,6 +217,30 @@ class AuditComparisonModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
+class FindingTaskAttemptModel(Base):
+    """Full Finding -> Task attempt history (0020).
+
+    A finding may be fixed several times (attempt 1 failed/voided -> attempt 2
+    current). findings.task_id stays the CURRENT attempt; this table keeps the
+    complete history so old evidence and old associations are never deleted.
+    """
+
+    __tablename__ = "finding_task_attempts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    finding_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("findings.finding_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    audit_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="CREATED")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class FindingReviewModel(Base):
     """Per-finding review decision (E2). Audits stay immutable; decisions are
     an idempotent layer on top (upsert on the audit_id+finding_id key)."""

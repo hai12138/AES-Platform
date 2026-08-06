@@ -22,6 +22,11 @@ def validate_doc_links(root: Path) -> list[str]:
         and "dist" not in path.parts
         and "build" not in path.parts
         and ".tools" not in path.parts
+        # dev scratch dirs (acceptance fixtures) never contain real doc links
+        and not any(
+            part.startswith((".pytest-tmp", ".reliable-gp", ".acceptance-", ".execution-"))
+            for part in path.parts
+        )
     )
     for path in md_files:
         try:
